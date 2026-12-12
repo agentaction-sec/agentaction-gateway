@@ -1,0 +1,112 @@
+"""Data transfer objects, request/response models, and validation schemas."""
+
+from enum import Enum
+from typing import Any, Dict, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from agentaction_gateway.money import (
+    MoneyValidationError,
+    format_canonical_money,
+    parse_money,
+    validate_currency,
+)
+
+
+class Decision(str, Enum):
+    """Deterministic policy authorization decision."""
+    APPROVED = "APPROVED"
+    BLOCKED = "BLOCKED"
+
+
+class AuthorizeRequest(BaseModel):
+    """
+    Inbound authorization request sent by an autonomous agent integration.
+    Strictly forbids unexpected payload fields to prevent policy bypass or malformed parameters.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    agent_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="Unique identifier for the calling agent (e.g. 'agent-finance-01').",
+    )
+    action: str = Field(
+        ...,
+        min_length=1,
+        max_length=256,
+        description="Name of the operation or tool-call requested (e.g. 'stripe.charge').",
+    )
+    amount: Optional[str] = Field(
+        default=None,
+        description="Optional monetary amount formatted as a decimal string (e.g. '120.50').",
+    )
+    currency: Optional[str] = Field(
+        default=None,
+        description="Optional 3-letter ISO-4217 currency code (e.g. 'USD'). Defaults to policy currency.",
+    )
+    metadata: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Optional key-value metadata associated with the action for audit inspection.",
+    )
+
+    @field_validator("agent_id", "action")
+    @classmethod
+    def check_non_empty_strings(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed:
+            raise ValueError("Field cannot be empty or whitespace.")
+        return trimmed
+
+    @field_validator("amount")
+    @classmethod
+    def validate_amount_format(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        # Strict Decimal validation; ensure canonical formatting string
+        try:
+            parsed = parse_money(v, allow_zero=True, field_name="amount")
+            return format_canonical_money(parsed)
+        except MoneyValidationError as exc:
+            raise ValueError(str(exc)) from exc
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency_code(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        try:
+            return validate_currency(v)
+        except MoneyValidationError as exc:
+            raise ValueError(str(exc)) from exc
+
+
+class AuthorizeResponse(BaseModel):
+    """Structured response returned for every authorization request."""
+    decision: Decision
+    reason: str
+    agent_id: str
+    action: str
+    amount: str
+    currency: str
+    timestamp: str
+
+
+class AuditRecord(BaseModel):
+    """Persistent audit entry recorded in the local SQLite audit store."""
+    id: Optional[int] = None
+    timestamp: str
+    agent_id: str
+    action: str
+    amount: str
+    currency: str
+    decision: Decision
+    reason: str
+    metadata: Optional[str] = None
+
+
+class HealthResponse(BaseModel):
+    """Status endpoint response."""
+    status: str
+    version: str
+    database_ok: bool

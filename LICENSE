@@ -1,0 +1,40 @@
+AgentAction Gateway Proprietary Software License
+Copyright (c) 2026 AgentAction Security. All Rights Reserved.
+
+1. GRANT OF LICENSE
+Subject to the terms of this License Agreement and your selected subscription tier:
+
+- Community / Evaluation Tier ($0/month):
+  You are granted a non-exclusive, non-transferable license to install and run
+  AgentAction Gateway locally for evaluation and testing with up to one (1)
+  active autonomous agent identity. Production multi-agent use requires an
+  active commercial subscription.
+
+- Starter Tier ($499/month):
+  Upon payment of applicable subscription fees and activation of a valid
+  commercial license key, you are granted a non-exclusive, non-transferable
+  license to deploy and operate AgentAction Gateway for up to five (5) active
+  autonomous agent identities.
+
+- Enterprise Tier ($9,999/month):
+  Upon payment of applicable subscription fees and activation of a valid
+  Enterprise license key, you are granted a non-exclusive, non-transferable
+  license to deploy and operate AgentAction Gateway across unlimited active
+  autonomous agent identities within your organization.
+
+2. RESTRICTIONS
+You may not:
+(a) redistribute, sublicense, rent, lease, or sell the Software or commercial
+    license keys to third parties;
+(b) circumvent, disable, or bypass license key validation, agent quota
+    enforcement, or deterministic policy enforcement controls; or
+(c) remove or alter any proprietary notices or labels in the Software.
+
+3. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

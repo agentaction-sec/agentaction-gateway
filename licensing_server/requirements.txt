@@ -1,0 +1,7 @@
+# licensing_server — Runtime Dependencies
+# Used by cloud deployers (Render, Railway, Fly.io) that install from this file.
+
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic[email]>=2.8.0
+stripe>=10.0.0

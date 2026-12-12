@@ -1,0 +1,43 @@
+version: "3.8"
+
+services:
+  agent-action-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agent-action-gateway:latest
+    container_name: agent-action-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - AGENT_ACTION_GATEWAY_ENVIRONMENT=production
+      - AGENT_ACTION_GATEWAY_LOG_LEVEL=INFO
+      - AGENT_ACTION_GATEWAY_MAX_BODY_BYTES=1048576
+      - AGENT_ACTION_GATEWAY_REQUEST_TIMEOUT_SECONDS=30.0
+      - AGENT_ACTION_GATEWAY_APPROVAL_TOKEN_TTL_SECONDS=300
+      - AGENT_ACTION_GATEWAY_POLICY_VERSION=2026.1
+      - AGENT_ACTION_GATEWAY_MAX_WALLET_SPEND=100.00
+      - AGENT_ACTION_GATEWAY_AUDIT_DIR=/var/log/agent-action-gateway/audit
+      - AGENT_ACTION_GATEWAY_AUDIT_SIGNING_KEY_ID=audit-key-2026-v1
+      - AGENT_ACTION_GATEWAY_JWT_ISSUER=agent-identity-provider
+      - AGENT_ACTION_GATEWAY_JWT_AUDIENCE=agent-action-gateway
+      - AGENT_ACTION_GATEWAY_JWT_CLOCK_SKEW_SECONDS=30
+      - AGENT_ACTION_GATEWAY_KEY_DIR=/etc/agent-action-gateway/keys
+      - AGENT_ACTION_GATEWAY_REPLAY_WINDOW_SECONDS=3600
+      - AGENT_ACTION_GATEWAY_RATE_LIMIT_RPS=100
+      - AGENT_ACTION_GATEWAY_RATE_LIMIT_BURST=200
+    volumes:
+      - ./keys:/etc/agent-action-gateway/keys:ro
+      - ./audit_logs:/var/log/agent-action-gateway/audit:rw
+    security_opt:
+      - no-new-privileges:true
+    read_only: false
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz').read()"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
