@@ -103,7 +103,7 @@ agentaction start
 
 ```bash
 # Clone the repository
-git clone https://github.com/diegogiannetti011-web/agentaction-gateway.git
+git clone https://github.com/agentaction-sec/agentaction-gateway.git
 cd agentaction-gateway
 
 # Create and activate a clean virtual environment
