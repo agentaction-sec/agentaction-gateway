@@ -7,7 +7,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 import yaml
 
-from agentaction_gateway.licensing import VerifiedLicensePayload, verify_signed_license_key
+from agentaction_gateway.licensing import (
+    TIER_LIMITS,
+    VerifiedLicensePayload,
+    verify_signed_license_key,
+)
 from agentaction_gateway.money import (
     MoneyValidationError,
     format_canonical_money,
@@ -103,11 +107,12 @@ class PolicyConfig:
 
 @dataclass(frozen=True)
 class LicenseConfig:
-    # Default is Community / Evaluation tier (1 active autonomous agent) for local testing.
+    # Default is Community (Free) tier (1 agent, 5,000 cloud/tracked monthly actions).
     # Commercial multi-agent tiers require a cryptographically signed license key (`aa_lic_...`).
     license_key: Optional[str] = None
     tier: str = "community"
     max_agents: Optional[int] = 1
+    max_monthly_actions: Optional[int] = 5000
 
     @property
     def verified_payload(self) -> Optional[VerifiedLicensePayload]:
@@ -116,6 +121,9 @@ class LicenseConfig:
 
     @property
     def is_community(self) -> bool:
+        payload = self.verified_payload
+        if payload is not None:
+            return payload.tier == "community"
         if self.license_key:
             return False
         tier_str = str(self.tier).lower()
@@ -123,7 +131,7 @@ class LicenseConfig:
 
     @property
     def is_active(self) -> bool:
-        """True in Community/Evaluation tier (no key) or when license_key has a valid Ed25519 signature."""
+        """True in Community tier (no key) or when license_key has a valid Ed25519 signature."""
         if self.is_community:
             return True
         return self.verified_payload is not None
@@ -134,17 +142,37 @@ class LicenseConfig:
         return payload is not None and payload.tier == "enterprise"
 
     @property
+    def effective_tier(self) -> str:
+        payload = self.verified_payload
+        if payload is not None:
+            return payload.tier
+        if self.is_community:
+            return "community"
+        return "unlicensed"
+
+    @property
     def effective_max_agents(self) -> Optional[int]:
         payload = self.verified_payload
         if payload is not None:
             return payload.max_agents
         if self.is_community:
-            return 1
+            return TIER_LIMITS["community"][0]
+        return 0
+
+    @property
+    def effective_max_monthly_actions(self) -> Optional[int]:
+        payload = self.verified_payload
+        if payload is not None:
+            return payload.max_monthly_actions
+        if self.is_community:
+            return TIER_LIMITS["community"][1]
         return 0
 
     def validate(self) -> None:
         if self.max_agents is not None and self.max_agents <= 0:
             raise ConfigError("license.max_agents must be greater than zero if specified.")
+        if self.max_monthly_actions is not None and self.max_monthly_actions <= 0:
+            raise ConfigError("license.max_monthly_actions must be greater than zero if specified.")
 
 
 @dataclass(frozen=True)
@@ -165,6 +193,7 @@ def generate_default_config_yaml(
     license_key: Optional[str] = None,
     tier: str = "community",
     max_agents: Optional[int] = 1,
+    max_monthly_actions: Optional[int] = 5000,
 ) -> str:
     """Generate a fully-commented default configuration YAML file content."""
     if license_key and str(license_key).strip():
@@ -173,22 +202,27 @@ def generate_default_config_yaml(
         if verified is None:
             raise ConfigError(
                 "Invalid or forged commercial license key. "
-                "Provide a valid signed key (`aa_lic_...`) or omit --license-key for Community / Evaluation tier."
+                "Provide a valid signed key (`aa_lic_...`) or omit --license-key for Community (Free) tier."
             )
         max_agents_str = "null" if verified.max_agents is None else str(verified.max_agents)
+        max_actions_str = (
+            "null" if verified.max_monthly_actions is None else str(verified.max_monthly_actions)
+        )
         license_block = f"""license:
   # Commercial license key activated via Stripe checkout (`aa_lic_...`)
   license_key: "{clean_key}"
   tier: "{verified.tier}"
-  max_agents: {max_agents_str}"""
+  max_agents: {max_agents_str}
+  max_monthly_actions: {max_actions_str}"""
     else:
         license_block = """license:
-  # Community / Evaluation Tier ($0/month): 1 active autonomous agent for local testing.
-  # Upgrade to Starter ($499/mo, 5 agents) or Enterprise ($9,999/mo, unlimited agents)
-  # and run `agentaction license activate <aa_lic_key>` to unlock multi-agent enforcement.
+  # Community (Free) Tier ($0/month): 1 active autonomous agent, 5,000 monthly actions (cloud/tracked).
+  # Upgrade to Pro ($79/mo: 3 agents, 100,000 actions), Business ($499/mo: 15 agents, 1,000,000 actions),
+  # or Enterprise ($9,999/mo: unlimited) and run `agentaction license activate <aa_lic_key>`.
   license_key: null
   tier: "community"
-  max_agents: 1"""
+  max_agents: 1
+  max_monthly_actions: 5000"""
 
     return f"""# AgentAction Gateway Configuration
 # Specification and policy enforcement rules for AI agent action authorization.
@@ -373,18 +407,23 @@ def load_config(config_path: Optional[Path | str] = None) -> GatewayConfig:
     if verified is not None:
         lic_tier = verified.tier
         lic_max_agents = verified.max_agents
+        lic_max_monthly_actions = verified.max_monthly_actions
     elif lic_key:
         # Unverified / forged key: keep license_key so LicenseConfig.is_active fails closed.
-        lic_tier = str(lic_raw.get("tier", "starter")).lower()
-        lic_max_agents = 5
+        lic_tier = str(lic_raw.get("tier", "business")).lower()
+        lic_max_agents, lic_max_monthly_actions = TIER_LIMITS.get(lic_tier, TIER_LIMITS["business"])
     else:
         lic_tier = str(lic_raw.get("tier", "community")).lower()
-        lic_max_agents = 1 if lic_tier in ("community", "evaluation") else 5
+        if lic_tier in ("community", "evaluation"):
+            lic_max_agents, lic_max_monthly_actions = TIER_LIMITS["community"]
+        else:
+            lic_max_agents, lic_max_monthly_actions = TIER_LIMITS.get(lic_tier, TIER_LIMITS["business"])
 
     lic_config = LicenseConfig(
         license_key=lic_key,
         tier=lic_tier,
         max_agents=lic_max_agents,
+        max_monthly_actions=lic_max_monthly_actions,
     )
 
     config = GatewayConfig(

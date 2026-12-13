@@ -79,7 +79,7 @@ def test_cli_license_status_and_subcommand(temp_dir: Path):
     )
     assert res_status.exit_code == 0
     assert "Commercial License Status & Agent Quota" in res_status.output
-    assert "Community / Evaluation ($0/mo)" in res_status.output
+    assert "Community (Free) ($0/mo)" in res_status.output
     assert "1 Agent" in res_status.output
 
     # 2. `agentaction license` without subcommand
@@ -91,25 +91,36 @@ def test_cli_license_status_and_subcommand(temp_dir: Path):
     assert "Commercial License Status & Agent Quota" in res_root.output
 
 
-def test_cli_license_activate_starter_and_enterprise(temp_dir: Path):
+def test_cli_license_activate_pro_business_and_enterprise(temp_dir: Path):
     cfg_file = temp_dir / "agentaction.yaml"
     db_file = temp_dir / "lic_activate.db"
     runner.invoke(app, ["init", "--config", str(cfg_file)])
 
-    starter_key = make_test_license_key("starter", max_agents=5)
+    pro_key = make_test_license_key("pro")
+    business_key = make_test_license_key("business")
     enterprise_key = make_test_license_key("enterprise")
 
-    # 1. Activate Starter Key
-    res_starter = runner.invoke(
+    # 1. Activate Pro Key
+    res_pro = runner.invoke(
         app,
-        ["license", "activate", starter_key, "--config", str(cfg_file), "--db-path", str(db_file)],
+        ["license", "activate", pro_key, "--config", str(cfg_file), "--db-path", str(db_file)],
     )
-    assert res_starter.exit_code == 0
-    assert "License Activated Successfully" in res_starter.output
-    assert "Starter" in res_starter.output
-    assert "5 Agents" in res_starter.output
+    assert res_pro.exit_code == 0
+    assert "License Activated Successfully" in res_pro.output
+    assert "Pro" in res_pro.output
+    assert "3 Agents" in res_pro.output
 
-    # 2. Activate Enterprise Key
+    # 2. Activate Business Key
+    res_business = runner.invoke(
+        app,
+        ["license", "activate", business_key, "--config", str(cfg_file), "--db-path", str(db_file)],
+    )
+    assert res_business.exit_code == 0
+    assert "License Activated Successfully" in res_business.output
+    assert "Business" in res_business.output
+    assert "15 Agents" in res_business.output
+
+    # 3. Activate Enterprise Key
     res_enterprise = runner.invoke(
         app,
         ["license", "activate", enterprise_key, "--config", str(cfg_file), "--db-path", str(db_file)],

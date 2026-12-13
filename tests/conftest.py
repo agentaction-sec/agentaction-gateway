@@ -21,12 +21,17 @@ TEST_SIGNING_PRIVATE_KEY = "79811fb23fc599656638dda39d5957900c5421183e2392f96058
 TEST_PUBLIC_KEY_HEX = "17e2d3f0160c6dfbb57c09b72b4c3dddf3538777483b0d140c261e8ddbab3e06"
 
 
-def make_test_license_key(tier: str = "starter", max_agents: Optional[int] = None) -> str:
+def make_test_license_key(
+    tier: str = "business",
+    max_agents: Optional[int] = None,
+    max_monthly_actions: Optional[int] = None,
+) -> str:
     """Mint a signed license key using the test-only Ed25519 private key."""
     return sign_license_key(
         tier=tier,
         private_seed_hex=TEST_SIGNING_PRIVATE_KEY,
         max_agents=max_agents,
+        max_monthly_actions=max_monthly_actions,
     )
 
 

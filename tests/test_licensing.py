@@ -2,9 +2,11 @@
 
 import base64
 import json
+import pytest
 
 from agentaction_gateway.licensing import (
     DEFAULT_PUBLIC_KEY_HEX,
+    TIER_LIMITS,
     ed25519_public_key_from_seed,
     ed25519_sign,
     ed25519_verify,
@@ -28,34 +30,43 @@ def test_ed25519_rfc8032_vectors():
     assert ed25519_verify(pub1, b"tampered", sig1) is False
 
 
-def test_sign_and_verify_starter_and_enterprise_keys():
-    starter_key = sign_license_key("starter", TEST_SIGNING_PRIVATE_KEY, max_agents=5, key_id="k1")
-    enterprise_key = sign_license_key("enterprise", TEST_SIGNING_PRIVATE_KEY, key_id="k2")
+@pytest.mark.parametrize(
+    "tier,expected_agents,expected_actions",
+    [
+        ("community", 1, 5_000),
+        ("pro", 3, 100_000),
+        ("business", 15, 1_000_000),
+        ("enterprise", None, None),
+    ],
+)
+def test_sign_and_verify_all_four_tiers(tier, expected_agents, expected_actions):
+    key = sign_license_key(tier, TEST_SIGNING_PRIVATE_KEY, key_id=f"k_{tier}")
+    verified = verify_signed_license_key(key, public_key_hex=TEST_PUBLIC_KEY_HEX)
+    assert verified is not None
+    assert verified.tier == tier
+    assert verified.max_agents == expected_agents
+    assert verified.max_monthly_actions == expected_actions
+    assert verified.key_id == f"k_{tier}"
 
-    v_starter = verify_signed_license_key(starter_key, public_key_hex=TEST_PUBLIC_KEY_HEX)
-    assert v_starter is not None
-    assert v_starter.tier == "starter"
-    assert v_starter.max_agents == 5
-    assert v_starter.key_id == "k1"
 
-    v_ent = verify_signed_license_key(enterprise_key, public_key_hex=TEST_PUBLIC_KEY_HEX)
-    assert v_ent is not None
-    assert v_ent.tier == "enterprise"
-    assert v_ent.max_agents is None
-    assert v_ent.key_id == "k2"
+def test_unknown_tier_rejected():
+    with pytest.raises(ValueError, match="Unsupported license tier"):
+        sign_license_key("platinum", TEST_SIGNING_PRIVATE_KEY)
+
+    assert verify_signed_license_key("aa_lic_platinum_abc.def", public_key_hex=TEST_PUBLIC_KEY_HEX) is None
 
 
 def test_tampered_prefix_payload_or_signature_rejected():
-    starter_key = sign_license_key("starter", TEST_SIGNING_PRIVATE_KEY, max_agents=5)
-    payload_part, sig_part = starter_key.split(".", 1)
+    business_key = sign_license_key("business", TEST_SIGNING_PRIVATE_KEY)
+    payload_part, sig_part = business_key.split(".", 1)
 
     # 1. Forged prefix downgrade/upgrade attempt
-    forged_prefix = payload_part.replace("aa_lic_starter_", "aa_lic_enterprise_") + "." + sig_part
+    forged_prefix = payload_part.replace("aa_lic_business_", "aa_lic_enterprise_") + "." + sig_part
     assert verify_signed_license_key(forged_prefix, public_key_hex=TEST_PUBLIC_KEY_HEX) is None
 
     # 2. Tampered JSON payload keeping original signature
     tampered_payload = base64.urlsafe_b64encode(
-        json.dumps({"id": "hack", "max_agents": None, "tier": "enterprise", "v": 1}).encode("utf-8")
+        json.dumps({"id": "hack", "max_agents": None, "max_monthly_actions": None, "tier": "enterprise", "v": 1}).encode("utf-8")
     ).rstrip(b"=").decode("ascii")
     assert verify_signed_license_key(f"aa_lic_enterprise_{tampered_payload}.{sig_part}", public_key_hex=TEST_PUBLIC_KEY_HEX) is None
 

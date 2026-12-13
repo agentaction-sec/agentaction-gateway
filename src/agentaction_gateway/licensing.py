@@ -8,7 +8,7 @@ Key format:
     aa_lic_<tier>_<payload_b64url>.<signature_b64url>
 
 Where <payload_b64url> decodes to canonical JSON:
-    {"id":"<key_id>","max_agents":<int|null>,"tier":"<starter|enterprise>","v":1}
+    {"id":"<key_id>","max_agents":<int|null>,"max_monthly_actions":<int|null>,"tier":"<community|pro|business|enterprise>","v":1}
 
 Signed message bytes:
     f"v1:{tier}:{payload_b64url}".encode("ascii")
@@ -23,7 +23,7 @@ import hashlib
 import json
 import os
 import secrets
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 # Production Ed25519 public verifying key (32 bytes / 64 hex chars).
 # Derived from the private signing seed held exclusively by licensing_server.
@@ -201,6 +201,16 @@ def _b64url_decode(text: str) -> bytes:
     return base64.urlsafe_b64decode((text + padding).encode("ascii"))
 
 
+# Authoritative tier-to-limits mapping: tier -> (max_agents, max_monthly_actions)
+# None represents unlimited usage (Enterprise).
+TIER_LIMITS: Dict[str, Tuple[Optional[int], Optional[int]]] = {
+    "community": (1, 5_000),
+    "pro": (3, 100_000),
+    "business": (15, 1_000_000),
+    "enterprise": (None, None),
+}
+
+
 @dataclass(frozen=True)
 class VerifiedLicensePayload:
     """Parsed and cryptographically verified offline license claims."""
@@ -208,6 +218,7 @@ class VerifiedLicensePayload:
     key_id: str
     tier: str
     max_agents: Optional[int]
+    max_monthly_actions: Optional[int]
     version: int = 1
 
 
@@ -215,11 +226,24 @@ def sign_license_key(
     tier: str,
     private_seed_hex: str,
     max_agents: Optional[int] = None,
+    max_monthly_actions: Optional[int] = None,
     key_id: Optional[str] = None,
 ) -> str:
     """Mint a cryptographically signed offline license key (server-side only)."""
-    clean_tier = "enterprise" if "enterprise" in str(tier).lower() else "starter"
-    effective_max_agents = None if clean_tier == "enterprise" else (max_agents if max_agents is not None else 5)
+    clean_tier = str(tier).strip().lower()
+    if clean_tier not in TIER_LIMITS:
+        raise ValueError(f"Unsupported license tier: {tier!r}. Expected one of {tuple(TIER_LIMITS.keys())}.")
+
+    default_agents, default_actions = TIER_LIMITS[clean_tier]
+    if clean_tier == "enterprise":
+        effective_max_agents = None
+        effective_max_monthly_actions = None
+    else:
+        effective_max_agents = max_agents if max_agents is not None else default_agents
+        effective_max_monthly_actions = (
+            max_monthly_actions if max_monthly_actions is not None else default_actions
+        )
+
     seed = bytes.fromhex(private_seed_hex.strip())
     if len(seed) != 32:
         raise ValueError("LICENSE_SIGNING_PRIVATE_KEY must be a 64-character hex string (32 bytes).")
@@ -227,6 +251,7 @@ def sign_license_key(
     payload_obj = {
         "id": key_id or secrets.token_hex(8),
         "max_agents": effective_max_agents,
+        "max_monthly_actions": effective_max_monthly_actions,
         "tier": clean_tier,
         "v": 1,
     }
@@ -251,7 +276,7 @@ def _verify_signed_key_cached(clean: str, pub_hex: str) -> Optional[VerifiedLice
         prefix_and_payload, sig_b64 = clean.split(".", 1)
         remainder = prefix_and_payload[len("aa_lic_") :]
         prefix_tier, payload_b64 = remainder.split("_", 1)
-        if prefix_tier not in ("starter", "enterprise"):
+        if prefix_tier not in TIER_LIMITS:
             return None
 
         signing_input = f"v1:{prefix_tier}:{payload_b64}".encode("ascii")
@@ -276,18 +301,27 @@ def _verify_signed_key_cached(clean: str, pub_hex: str) -> Optional[VerifiedLice
         if not key_id:
             return None
 
-        raw_max = claims.get("max_agents")
+        default_agents, default_actions = TIER_LIMITS[claim_tier]
+        raw_max_agents = claims.get("max_agents")
+        raw_max_actions = claims.get("max_monthly_actions")
         if claim_tier == "enterprise":
             max_agents = None
+            max_monthly_actions = None
         else:
-            max_agents = int(raw_max) if raw_max is not None else 5
-            if max_agents <= 0:
+            max_agents = int(raw_max_agents) if raw_max_agents is not None else default_agents
+            max_monthly_actions = (
+                int(raw_max_actions) if raw_max_actions is not None else default_actions
+            )
+            if (max_agents is not None and max_agents <= 0) or (
+                max_monthly_actions is not None and max_monthly_actions <= 0
+            ):
                 return None
 
         return VerifiedLicensePayload(
             key_id=key_id,
             tier=claim_tier,
             max_agents=max_agents,
+            max_monthly_actions=max_monthly_actions,
             version=version,
         )
     except Exception:

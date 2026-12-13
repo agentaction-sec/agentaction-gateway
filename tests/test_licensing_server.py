@@ -297,12 +297,12 @@ def test_download_package_with_valid_bearer_license_success(licensing_client):
     import tarfile
 
     client, db = licensing_client
-    valid_key = make_test_license_key("starter", max_agents=5)
+    valid_key = make_test_license_key("business")
     db.create_token(
         customer_email="download-test@company.com",
         stripe_session_id="cs_test_dl_001",
         license_key=valid_key,
-        tier="starter",
+        tier="business",
     )
 
     res = client.get(
@@ -391,7 +391,7 @@ def test_stripe_webhook_optional_email_delivery_non_fatal(licensing_client, monk
     event_payload = json.dumps({
         "id": "evt_email_fail",
         "type": "checkout.session.completed",
-        "data": {"object": {"id": "cs_starter_email_test", "amount_total": 49900, "customer_details": {"email": "buyer@acme.io"}}},
+        "data": {"object": {"id": "cs_business_email_test", "amount_total": 49900, "customer_details": {"email": "buyer@acme.io"}}},
     })
     sig = stripe.WebhookSignature.generate_signature_header(event_payload, TEST_WEBHOOK_SECRET)
     res = client.post("/webhook/stripe", content=event_payload, headers={"stripe-signature": sig})
@@ -399,4 +399,150 @@ def test_stripe_webhook_optional_email_delivery_non_fatal(licensing_client, monk
     body = res.json()
     assert body["status"] == "success"
     assert body["email_delivery"]["sent"] is False
-    assert verify_signed_license_key(body["license_key"]).tier == "starter"
+    assert verify_signed_license_key(body["license_key"]).tier == "business"
+
+
+@pytest.mark.parametrize(
+    "tier,amount_cents,price_env_var,price_id,expected_agents,expected_actions",
+    [
+        ("pro", 7900, "STRIPE_PRICE_ID_PRO", "price_test_pro_79", 3, 100_000),
+        ("business", 49900, "STRIPE_PRICE_ID_BUSINESS", "price_test_biz_499", 15, 1_000_000),
+        ("enterprise", 999900, "STRIPE_PRICE_ID_ENTERPRISE", "price_test_ent_9999", None, None),
+    ],
+)
+def test_stripe_webhook_tier_mapping_pro_business_enterprise(
+    licensing_client, monkeypatch, tier, amount_cents, price_env_var, price_id, expected_agents, expected_actions
+):
+    """Verify Stripe webhook tier mapping via price ID env vars and amounts for Pro, Business, Enterprise."""
+    client, db = licensing_client
+    monkeypatch.setenv(price_env_var, price_id)
+
+    # 1. Mapping via Stripe price_id in line_items
+    session_price = f"cs_price_{tier}_001"
+    payload_price = json.dumps({
+        "id": f"evt_price_{tier}",
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": session_price,
+                "customer_details": {"email": f"{tier}@customer.io"},
+                "line_items": {"data": [{"price": {"id": price_id}}]},
+            }
+        },
+    })
+    sig_price = stripe.WebhookSignature.generate_signature_header(payload_price, TEST_WEBHOOK_SECRET)
+    res_price = client.post("/webhook/stripe", content=payload_price, headers={"stripe-signature": sig_price})
+    assert res_price.status_code == 200
+    body_price = res_price.json()
+    verified_price = verify_signed_license_key(body_price["license_key"])
+    assert verified_price is not None
+    assert verified_price.tier == tier
+    assert verified_price.max_agents == expected_agents
+    assert verified_price.max_monthly_actions == expected_actions
+
+    # 2. Mapping via amount_total when price_id is absent
+    monkeypatch.delenv(price_env_var, raising=False)
+    session_amt = f"cs_amt_{tier}_002"
+    payload_amt = json.dumps({
+        "id": f"evt_amt_{tier}",
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": session_amt,
+                "amount_total": amount_cents,
+                "customer_details": {"email": f"{tier}-amt@customer.io"},
+            }
+        },
+    })
+    sig_amt = stripe.WebhookSignature.generate_signature_header(payload_amt, TEST_WEBHOOK_SECRET)
+    res_amt = client.post("/webhook/stripe", content=payload_amt, headers={"stripe-signature": sig_amt})
+    assert res_amt.status_code == 200
+    verified_amt = verify_signed_license_key(res_amt.json()["license_key"])
+    assert verified_amt is not None
+    assert verified_amt.tier == tier
+    assert verified_amt.max_agents == expected_agents
+    assert verified_amt.max_monthly_actions == expected_actions
+
+    # 3. Verify database persistence of tier and both limits
+    lic_row = db.get_license_info(body_price["license_key"])
+    assert lic_row is not None
+    assert lic_row["tier"] == tier
+    assert lic_row["max_agents"] == expected_agents
+    assert lic_row["max_monthly_actions"] == expected_actions
+
+
+@pytest.mark.parametrize(
+    "tier,expected_agents,expected_actions",
+    [
+        ("community", 1, 5_000),
+        ("pro", 3, 100_000),
+        ("business", 15, 1_000_000),
+        ("enterprise", None, None),
+    ],
+)
+def test_database_persistence_all_four_tiers_and_legacy_migration(
+    temp_dir: Path, tier, expected_agents, expected_actions
+):
+    """Verify DB persistence for all 4 tiers and backward-compatible migration of growth/fortress rows."""
+    db_file = temp_dir / "tiers_db.sqlite"
+    db = TokenDatabase(db_file)
+    tok = db.create_token(
+        customer_email=f"{tier}@dbtest.io",
+        stripe_session_id=f"cs_db_{tier}",
+        tier=tier,
+    )
+    info = db.get_token_info(tok)
+    lic = db.get_license_info(info["license_key"])
+    assert lic is not None
+    assert lic["tier"] == tier
+    assert lic["max_agents"] == expected_agents
+    assert lic["max_monthly_actions"] == expected_actions
+
+
+def test_database_legacy_growth_and_fortress_migration(temp_dir: Path):
+    """Existing SQLite databases with growth/fortress tiers migrate cleanly to business/enterprise."""
+    import sqlite3
+
+    legacy_db_path = temp_dir / "legacy.db"
+    conn = sqlite3.connect(str(legacy_db_path))
+    conn.executescript(
+        """
+        CREATE TABLE install_tokens (
+            token TEXT PRIMARY KEY,
+            customer_email TEXT NOT NULL,
+            stripe_session_id TEXT UNIQUE NOT NULL,
+            created_at TEXT NOT NULL,
+            used INTEGER NOT NULL DEFAULT 0,
+            used_at TEXT
+        );
+        CREATE TABLE licenses (
+            license_key TEXT PRIMARY KEY,
+            customer_email TEXT NOT NULL,
+            tier TEXT NOT NULL,
+            max_agents INTEGER,
+            stripe_session_id TEXT,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active'
+        );
+        INSERT INTO licenses (license_key, customer_email, tier, max_agents, stripe_session_id, created_at, status)
+        VALUES
+            ('aa_lic_growth_legacy_1', 'g@legacy.io', 'growth', 5, 'cs_g_1', '2026-01-01T00:00:00Z', 'active'),
+            ('aa_lic_fortress_legacy_1', 'f@legacy.io', 'fortress', NULL, 'cs_f_1', '2026-01-01T00:00:00Z', 'active');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    migrated = TokenDatabase(legacy_db_path)
+    g_row = migrated.get_license_info("aa_lic_growth_legacy_1")
+    f_row = migrated.get_license_info("aa_lic_fortress_legacy_1")
+
+    assert g_row is not None
+    assert g_row["tier"] == "business"
+    assert g_row["max_agents"] == 15
+    assert g_row["max_monthly_actions"] == 1_000_000
+
+    assert f_row is not None
+    assert f_row["tier"] == "enterprise"
+    assert f_row["max_agents"] is None
+    assert f_row["max_monthly_actions"] is None

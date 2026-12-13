@@ -35,6 +35,12 @@ class AgentProvider(Protocol):
         ...
 
 
+class MonthlyActionProvider(Protocol):
+    """Protocol for querying accumulated monthly actions for license limits."""
+    def get_monthly_action_count(self, for_utc_month: Optional[str] = None) -> int:
+        ...
+
+
 @dataclass(frozen=True)
 class PolicyEvaluationResult:
     """Outcome of policy evaluation."""
@@ -66,12 +72,14 @@ class PolicyEngine:
         agent_provider: Optional[AgentProvider] = None,
         license_config: Optional[LicenseConfig] = None,
         simulation_mode: bool = False,
+        monthly_action_provider: Optional[MonthlyActionProvider] = None,
     ) -> None:
         self.config = config
         self.spend_provider = spend_provider
         self.agent_provider = agent_provider
         self.license_config = license_config if license_config is not None else LicenseConfig()
         self.simulation_mode = simulation_mode
+        self.monthly_action_provider = monthly_action_provider
 
     def evaluate(
         self,
@@ -104,29 +112,58 @@ class PolicyEngine:
                 )
 
             # Commercial License Tier Enforcement (Max Distinct Agents)
+            tier_name = self.license_config.effective_tier
             if self.agent_provider is not None and not self.license_config.is_enterprise:
-                if self.license_config.is_community:
-                    max_agents = 1
-                    limit_reason = (
-                        "LICENSE_AGENT_LIMIT_EXCEEDED: Community / Evaluation tier allows 1 agent. "
-                        "Upgrade to Starter ($499/mo) for 5 agents or Enterprise ($9,999/mo) for unlimited agents."
+                max_agents = self.license_config.effective_max_agents
+                if max_agents is not None:
+                    agent_limit_reasons = {
+                        "community": (
+                            "LICENSE_AGENT_LIMIT_EXCEEDED: Community plan allows up to 1 agent. "
+                            "Upgrade to Pro ($79/mo), Business ($499/mo), or Enterprise ($9,999/mo) for more agents."
+                        ),
+                        "pro": (
+                            "LICENSE_AGENT_LIMIT_EXCEEDED: Pro plan allows up to 3 agents. "
+                            "Upgrade to Business ($499/mo) or Enterprise ($9,999/mo) for more agents."
+                        ),
+                        "business": (
+                            "LICENSE_AGENT_LIMIT_EXCEEDED: Business plan allows up to 15 agents. "
+                            "Upgrade to Enterprise ($9,999/mo) for unlimited agents."
+                        ),
+                    }
+                    limit_reason = agent_limit_reasons.get(
+                        tier_name,
+                        f"LICENSE_AGENT_LIMIT_EXCEEDED: {tier_name.title()} plan allows up to {max_agents} agents. "
+                        "Upgrade to Enterprise ($9,999/mo) for unlimited agents.",
                     )
-                else:
-                    effective = self.license_config.effective_max_agents
-                    max_agents = effective if effective is not None else 5
-                    limit_reason = (
-                        "LICENSE_AGENT_LIMIT_EXCEEDED: Starter plan allows up to 5 agents. "
-                        "Upgrade to Enterprise ($9,999/mo) for unlimited agents."
+                    registered_agents = self.agent_provider.get_registered_agents()
+                    if agent_id not in registered_agents and len(registered_agents) >= max_agents:
+                        return PolicyEvaluationResult(
+                            decision=Decision.BLOCKED,
+                            reason=limit_reason,
+                            amount=Decimal("0.00"),
+                            currency=self.config.currency,
+                            timestamp=timestamp,
+                        )
+
+            # Commercial License Tier Enforcement (Max Monthly Actions)
+            if self.monthly_action_provider is not None and not self.license_config.is_enterprise:
+                max_monthly_actions = self.license_config.effective_max_monthly_actions
+                if max_monthly_actions is not None:
+                    utc_month = timestamp[:7]
+                    current_actions = self.monthly_action_provider.get_monthly_action_count(
+                        for_utc_month=utc_month
                     )
-                registered_agents = self.agent_provider.get_registered_agents()
-                if agent_id not in registered_agents and len(registered_agents) >= max_agents:
-                    return PolicyEvaluationResult(
-                        decision=Decision.BLOCKED,
-                        reason=limit_reason,
-                        amount=Decimal("0.00"),
-                        currency=self.config.currency,
-                        timestamp=timestamp,
-                    )
+                    if current_actions + 1 > max_monthly_actions:
+                        return PolicyEvaluationResult(
+                            decision=Decision.BLOCKED,
+                            reason=(
+                                f"LICENSE_MONTHLY_ACTION_LIMIT_EXCEEDED: {tier_name.title()} plan allows up to "
+                                f"{max_monthly_actions:,} monthly actions. Upgrade to a higher tier for more actions."
+                            ),
+                            amount=Decimal("0.00"),
+                            currency=self.config.currency,
+                            timestamp=timestamp,
+                        )
 
         # 1. Blocked Actions Check
         normalized_action = action.strip()

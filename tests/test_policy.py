@@ -177,9 +177,18 @@ class MockAgentProvider:
         return list(self.registered_agents)
 
 
+class MockMonthlyActionProvider:
+    """Mock monthly action counter for testing max_monthly_actions enforcement."""
+    def __init__(self, count: int = 0):
+        self.count = count
+
+    def get_monthly_action_count(self, for_utc_month=None) -> int:
+        return self.count
+
+
 def test_inactive_or_missing_license_fails_closed(policy_config):
     """When no valid license is configured, all requests must be blocked fail-closed."""
-    inactive_cfg = LicenseConfig(license_key=None, tier="starter")
+    inactive_cfg = LicenseConfig(license_key=None, tier="business")
     engine = PolicyEngine(
         config=policy_config,
         spend_provider=MockSpendProvider(),
@@ -189,7 +198,7 @@ def test_inactive_or_missing_license_fails_closed(policy_config):
     assert result.decision == Decision.BLOCKED
     assert result.reason == "BLOCKED: No active license"
 
-    invalid_key_cfg = LicenseConfig(license_key="invalid_format_key", tier="starter")
+    invalid_key_cfg = LicenseConfig(license_key="invalid_format_key", tier="business")
     engine2 = PolicyEngine(
         config=policy_config,
         spend_provider=MockSpendProvider(),
@@ -211,40 +220,78 @@ def test_inactive_or_missing_license_fails_closed(policy_config):
     assert result3.reason == "BLOCKED: No active license"
 
 
-def test_starter_license_tier_enforces_five_agent_limit(policy_config):
-    """Starter tier ($499/mo) allows up to 5 distinct agents; 6th distinct agent is blocked."""
-    starter_key = make_test_license_key("starter", max_agents=5)
-    # Even if YAML/config tries to lie about tier="enterprise", signed claims enforce max_agents=5.
-    starter_cfg = LicenseConfig(license_key=starter_key, tier="enterprise", max_agents=None)
-    registered = ["agent-1", "agent-2", "agent-3", "agent-4", "agent-5"]
+@pytest.mark.parametrize(
+    "tier,max_agents,max_monthly_actions",
+    [
+        ("community", 1, 5_000),
+        ("pro", 3, 100_000),
+        ("business", 15, 1_000_000),
+    ],
+)
+def test_capped_tiers_allow_at_limit_and_deny_above_limit(
+    policy_config, tier, max_agents, max_monthly_actions
+):
+    """
+    Verify exact boundary enforcement for Community (1/5000), Pro (3/100000), and Business (15/1000000):
+    - Allow at exactly max_agents and max_monthly_actions.
+    - Deny at limit + 1 for both max_agents and max_monthly_actions.
+    """
+    key = None if tier == "community" else make_test_license_key(tier)
+    # Even if YAML claims enterprise, signed key claims enforce the tier's real limits.
+    lic_cfg = LicenseConfig(
+        license_key=key,
+        tier="community" if tier == "community" else "enterprise",
+        max_agents=1 if tier == "community" else None,
+        max_monthly_actions=5_000 if tier == "community" else None,
+    )
+
+    registered = [f"agent-{i}" for i in range(1, max_agents + 1)]
     agent_mock = MockAgentProvider(registered_agents=registered)
 
-    engine = PolicyEngine(
+    # 1. Exactly at max_agents and exactly at max_monthly_actions (prior = limit - 1 -> this is limit-th action)
+    engine_at_limit = PolicyEngine(
         config=policy_config,
         spend_provider=MockSpendProvider(),
         agent_provider=agent_mock,
-        license_config=starter_cfg,
+        license_config=lic_cfg,
+        monthly_action_provider=MockMonthlyActionProvider(count=max_monthly_actions - 1),
     )
-
-    # 1. Any of the existing 5 agents should be approved
     for existing_agent in registered:
-        res = engine.evaluate(existing_agent, "stripe.refund_issue", raw_amount="10.00")
-        assert res.decision == Decision.APPROVED
+        res_ok = engine_at_limit.evaluate(existing_agent, "stripe.refund_issue", raw_amount="10.00")
+        assert res_ok.decision == Decision.APPROVED
 
-    # 2. 6th distinct agent must be strictly blocked with exact required reason
-    res_6th = engine.evaluate("agent-6-new", "stripe.refund_issue", raw_amount="10.00")
-    assert res_6th.decision == Decision.BLOCKED
-    assert res_6th.reason == (
-        "LICENSE_AGENT_LIMIT_EXCEEDED: Starter plan allows up to 5 agents. "
-        "Upgrade to Enterprise ($9,999/mo) for unlimited agents."
+    # 2. Exceeding max_agents (agent limit + 1) -> BLOCKED
+    res_over_agents = engine_at_limit.evaluate(
+        f"agent-{max_agents + 1}-new", "stripe.refund_issue", raw_amount="10.00"
     )
+    assert res_over_agents.decision == Decision.BLOCKED
+    assert "LICENSE_AGENT_LIMIT_EXCEEDED" in res_over_agents.reason
+
+    # 3. Exceeding max_monthly_actions (prior = limit -> (limit + 1)-th action) -> BLOCKED
+    engine_over_actions = PolicyEngine(
+        config=policy_config,
+        spend_provider=MockSpendProvider(),
+        agent_provider=agent_mock,
+        license_config=lic_cfg,
+        monthly_action_provider=MockMonthlyActionProvider(count=max_monthly_actions),
+    )
+    res_over_actions = engine_over_actions.evaluate(
+        registered[0], "stripe.refund_issue", raw_amount="10.00"
+    )
+    assert res_over_actions.decision == Decision.BLOCKED
+    assert "LICENSE_MONTHLY_ACTION_LIMIT_EXCEEDED" in res_over_actions.reason
 
 
-def test_enterprise_license_tier_allows_unlimited_agents(policy_config):
-    """Enterprise tier ($9,999/mo) allows unlimited distinct agents."""
+def test_enterprise_license_tier_allows_unlimited_agents_and_actions(policy_config):
+    """Enterprise tier ($9,999/mo) allows unlimited distinct agents and monthly actions."""
     enterprise_key = make_test_license_key("enterprise")
-    enterprise_cfg = LicenseConfig(license_key=enterprise_key, tier="enterprise", max_agents=None)
-    many_agents = [f"agent-{i}" for i in range(1, 25)]
+    enterprise_cfg = LicenseConfig(
+        license_key=enterprise_key,
+        tier="enterprise",
+        max_agents=None,
+        max_monthly_actions=None,
+    )
+    many_agents = [f"agent-{i}" for i in range(1, 101)]
     agent_mock = MockAgentProvider(registered_agents=many_agents)
 
     engine = PolicyEngine(
@@ -252,32 +299,11 @@ def test_enterprise_license_tier_allows_unlimited_agents(policy_config):
         spend_provider=MockSpendProvider(),
         agent_provider=agent_mock,
         license_config=enterprise_cfg,
+        monthly_action_provider=MockMonthlyActionProvider(count=50_000_000),
     )
 
-    # 26th new agent is permitted without quota blockage
-    res = engine.evaluate("agent-26-new", "stripe.refund_issue", raw_amount="50.00")
+    # 101st new agent and 50,000,001st monthly action remain permitted
+    res = engine.evaluate("agent-101-new", "stripe.refund_issue", raw_amount="50.00")
     assert res.decision == Decision.APPROVED
-
-
-def test_community_license_tier_enforces_single_agent_limit(policy_config):
-    """Community / Evaluation tier ($0/mo) allows 1 agent; 2nd agent is blocked."""
-    community_cfg = LicenseConfig(license_key=None, tier="community", max_agents=1)
-    agent_mock = MockAgentProvider(registered_agents=["agent-1"])
-
-    engine = PolicyEngine(
-        config=policy_config,
-        spend_provider=MockSpendProvider(),
-        agent_provider=agent_mock,
-        license_config=community_cfg,
-    )
-
-    # 1. Existing registered agent is permitted
-    res_1 = engine.evaluate("agent-1", "stripe.refund_issue", raw_amount="10.00")
-    assert res_1.decision == Decision.APPROVED
-
-    # 2. 2nd distinct agent is blocked
-    res_2 = engine.evaluate("agent-2", "stripe.refund_issue", raw_amount="10.00")
-    assert res_2.decision == Decision.BLOCKED
-    assert "Community / Evaluation tier allows 1 agent" in res_2.reason
 
 

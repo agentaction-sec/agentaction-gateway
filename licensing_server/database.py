@@ -13,7 +13,25 @@ _SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 if _SRC_DIR.exists() and str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
-from agentaction_gateway.licensing import sign_license_key, verify_signed_license_key
+from agentaction_gateway.licensing import TIER_LIMITS, sign_license_key, verify_signed_license_key
+
+LEGACY_TIER_ALIASES = {
+    "growth": "business",
+    "starter": "business",
+    "standard": "business",
+    "fortress": "enterprise",
+}
+
+
+def normalize_tier(tier: Optional[str]) -> str:
+    """Normalize a tier key, mapping legacy aliases to the 4 authoritative tiers."""
+    raw = str(tier or "business").strip().lower()
+    if raw in LEGACY_TIER_ALIASES:
+        return LEGACY_TIER_ALIASES[raw]
+    if raw in TIER_LIMITS:
+        return raw
+    raise ValueError(f"Unsupported tier: {tier!r}. Expected one of {tuple(TIER_LIMITS.keys())}.")
+
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS install_tokens (
@@ -31,8 +49,9 @@ CREATE INDEX IF NOT EXISTS idx_tokens_session_id ON install_tokens (stripe_sessi
 CREATE TABLE IF NOT EXISTS licenses (
     license_key TEXT PRIMARY KEY,
     customer_email TEXT NOT NULL,
-    tier TEXT NOT NULL DEFAULT 'starter',
+    tier TEXT NOT NULL DEFAULT 'business' CHECK (tier IN ('community', 'pro', 'business', 'enterprise')),
     max_agents INTEGER,
+    max_monthly_actions INTEGER,
     stripe_session_id TEXT,
     created_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active'
@@ -103,11 +122,31 @@ class TokenDatabase:
         conn = self._connect()
         try:
             conn.executescript(SCHEMA_SQL)
-            # Safe migration: add license_key column if table was created in earlier version
+            # Safe migration: add license_key / max_monthly_actions columns if created in earlier version
             try:
                 conn.execute("ALTER TABLE install_tokens ADD COLUMN license_key TEXT;")
             except sqlite3.OperationalError:
                 pass  # column already exists
+            try:
+                conn.execute("ALTER TABLE licenses ADD COLUMN max_monthly_actions INTEGER;")
+            except sqlite3.OperationalError:
+                pass  # column already exists
+            # Backward-compatible legacy tier data migration:
+            # growth/starter -> business (15 / 1,000,000), fortress -> enterprise (unlimited)
+            conn.execute(
+                """
+                UPDATE licenses
+                SET tier = 'business', max_agents = 15, max_monthly_actions = 1000000
+                WHERE LOWER(tier) IN ('growth', 'starter', 'standard');
+                """
+            )
+            conn.execute(
+                """
+                UPDATE licenses
+                SET tier = 'enterprise', max_agents = NULL, max_monthly_actions = NULL
+                WHERE LOWER(tier) = 'fortress';
+                """
+            )
             conn.commit()
         except sqlite3.Error as exc:
             raise TokenDatabaseError(f"Database schema init failed: {exc}") from exc
@@ -123,7 +162,7 @@ class TokenDatabase:
         customer_email: str,
         stripe_session_id: str,
         license_key: Optional[str] = None,
-        tier: str = "starter",
+        tier: str = "business",
         signing_private_key: Optional[str] = None,
     ) -> str:
         """
@@ -132,14 +171,15 @@ class TokenDatabase:
         Automatically mints an Ed25519-signed license key 'aa_lic_<tier>_<payload>.<sig>' if not provided.
         """
         token = f"aa_tok_{secrets.token_urlsafe(32)}"
-        clean_tier = "enterprise" if "enterprise" in str(tier).lower() else "starter"
-        max_agents = None if clean_tier == "enterprise" else 5
+        clean_tier = normalize_tier(tier)
+        max_agents, max_monthly_actions = TIER_LIMITS[clean_tier]
         if not license_key:
             seed_hex = self._resolve_signing_seed(signing_private_key)
             license_key = sign_license_key(
                 tier=clean_tier,
                 private_seed_hex=seed_hex,
                 max_agents=max_agents,
+                max_monthly_actions=max_monthly_actions,
             )
         now_utc = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -152,9 +192,9 @@ class TokenDatabase:
             cursor.execute(insert_sql, (token, customer_email, stripe_session_id, license_key, now_utc))
             cursor.execute("""
             INSERT OR REPLACE INTO licenses (
-                license_key, customer_email, tier, max_agents, stripe_session_id, created_at, status
-            ) VALUES (?, ?, ?, ?, ?, ?, 'active');
-            """, (license_key, customer_email, clean_tier, max_agents, stripe_session_id, now_utc))
+                license_key, customer_email, tier, max_agents, max_monthly_actions, stripe_session_id, created_at, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active');
+            """, (license_key, customer_email, clean_tier, max_agents, max_monthly_actions, stripe_session_id, now_utc))
 
         return token
 
@@ -164,14 +204,16 @@ class TokenDatabase:
         try:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT license_key, customer_email, tier, max_agents, stripe_session_id, created_at, status FROM licenses WHERE license_key = ?;",
+                "SELECT license_key, customer_email, tier, max_agents, max_monthly_actions, stripe_session_id, created_at, status FROM licenses WHERE license_key = ?;",
                 (license_key,),
             )
             row = cursor.fetchone()
             if row:
-                return dict(row)
+                data = dict(row)
+                data["tier"] = normalize_tier(data.get("tier"))
+                return data
             cursor.execute(
-                "SELECT license_key, customer_email, 'starter' as tier, 5 as max_agents, stripe_session_id, created_at, 'active' as status FROM install_tokens WHERE license_key = ?;",
+                "SELECT license_key, customer_email, 'business' as tier, 15 as max_agents, 1000000 as max_monthly_actions, stripe_session_id, created_at, 'active' as status FROM install_tokens WHERE license_key = ?;",
                 (license_key,),
             )
             row = cursor.fetchone()
@@ -220,8 +262,9 @@ class TokenDatabase:
             t.created_at,
             t.used,
             t.used_at,
-            COALESCE(l.tier, 'starter') AS tier,
+            COALESCE(l.tier, 'business') AS tier,
             l.max_agents,
+            l.max_monthly_actions,
             COALESCE(l.status, 'active') AS status
         FROM install_tokens t
         LEFT JOIN licenses l ON t.license_key = l.license_key
@@ -233,7 +276,9 @@ class TokenDatabase:
             cursor.execute(query_sql, (stripe_session_id,))
             row = cursor.fetchone()
             if row:
-                return dict(row)
+                data = dict(row)
+                data["tier"] = normalize_tier(data.get("tier"))
+                return data
             return None
         finally:
             conn.close()

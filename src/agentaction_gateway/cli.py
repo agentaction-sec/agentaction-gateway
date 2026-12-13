@@ -362,13 +362,13 @@ def _resolve_license_state(
 
     if verified_local is not None:
         raw_key = local_lic["license_key"]
-        tier_name = "Enterprise" if verified_local.tier == "enterprise" else "Starter"
+        tier_name = verified_local.tier.title()
         max_agents = verified_local.max_agents
         is_active = True
     elif cfg and cfg.license and cfg.license.verified_payload is not None:
         verified_cfg = cfg.license.verified_payload
         raw_key = cfg.license.license_key
-        tier_name = "Enterprise" if verified_cfg.tier == "enterprise" else "Starter"
+        tier_name = verified_cfg.tier.title()
         max_agents = verified_cfg.max_agents
         is_active = True
     elif cfg and cfg.license and cfg.license.is_community:
@@ -413,15 +413,23 @@ def _display_license_status(config_path: Optional[Path] = None, db_path: Optiona
         tier_label = "Enterprise ($9,999/mo)"
     elif tier_name == "Community":
         limit_str = "1 Agent"
-        tier_label = "Community / Evaluation ($0/mo)"
+        tier_label = "Community (Free) ($0/mo)"
         remaining = max(0, 1 - active_count)
         quota_display = f"{active_count} / 1 Agent"
         remaining_slots = f"{remaining} slot remaining"
+    elif tier_name == "Pro":
+        limit = max_agents or 3
+        limit_str = f"{limit} Agents"
+        tier_label = "Pro ($79/mo)"
+        remaining = max(0, limit - active_count)
+        quota_display = f"{active_count} / {limit} Agents"
+        remaining_slots = f"{remaining} slots remaining"
     else:
-        limit_str = "5 Agents"
-        tier_label = "Starter ($499/mo)"
-        remaining = max(0, 5 - active_count)
-        quota_display = f"{active_count} / 5 Agents"
+        limit = max_agents or 15
+        limit_str = f"{limit} Agents"
+        tier_label = "Business ($499/mo)"
+        remaining = max(0, limit - active_count)
+        quota_display = f"{active_count} / {limit} Agents"
         remaining_slots = f"{remaining} slots remaining"
 
     table = Table(
@@ -479,7 +487,7 @@ def _activate_license(
 
     tier_str = verified.tier
     max_agents = verified.max_agents
-    tier_name = "Enterprise" if tier_str == "enterprise" else "Starter"
+    tier_name = tier_str.title()
 
     # Persist in SQLite audit store
     resolved_db: Path
@@ -497,7 +505,7 @@ def _activate_license(
     if tier_name == "Enterprise":
         quota_display = "Unlimited Agents"
     else:
-        limit = max_agents or 5
+        limit = max_agents or 15
         quota_display = f"{active_count} / {limit} Agents"
 
     # Also persist to agentaction.yaml if exists
@@ -626,8 +634,8 @@ def simulate_command(
             if local_lic and local_lic.get("license_key"):
                 candidate = LicenseConfig(
                     license_key=local_lic["license_key"],
-                    tier=local_lic.get("tier", "starter"),
-                    max_agents=local_lic.get("max_agents", 5),
+                    tier=local_lic.get("tier", "business"),
+                    max_agents=local_lic.get("max_agents", 15),
                 )
                 if candidate.verified_payload is not None:
                     demo_license = candidate

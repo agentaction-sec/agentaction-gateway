@@ -74,7 +74,7 @@ pip install -e .
 # 2. Initialize configuration with production defaults
 agentaction init
 
-# 3. Inspect active license tier (e.g., Starter Tier: $499/month, up to 5 active autonomous agents)
+# 3. Inspect active license tier (e.g., Community (Free): $0/month, 1 agent)
 agentaction license
 
 # 4. Run the interactive simulation to verify policy enforcement
@@ -130,9 +130,11 @@ license:
   # Unique commercial license key provided at Stripe checkout (aa_lic_...)
   # NOTE: "aa_lic_sample_key_499" is an inactive example key for documentation only.
   license_key: "aa_lic_sample_key_499"
-  tier: "starter"
-  # Maximum distinct AI agent identities allowed (1 for Community / Evaluation, 5 for Starter, null for Enterprise)
-  max_agents: 5
+  tier: "business"
+  # Maximum distinct AI agent identities allowed (1 for Community, 3 for Pro, 15 for Business, null for Enterprise)
+  max_agents: 15
+  # Maximum monthly actions allowed (5000 for Community, 100000 for Pro, 1000000 for Business, null for Enterprise)
+  max_monthly_actions: 1000000
 
 gateway:
   # Host interface to bind.
@@ -255,7 +257,7 @@ agentaction status --db-path /var/log/agentaction_audit.db
 *Columns Displayed:* `ID`, `Timestamp (UTC)`, `Agent ID`, `Action`, `Amount`, `Decision`, `Reason`. Includes commercial license tier summary and current agent quota utilization.
 
 ### 4. `agentaction license`
-Inspects, activates, and manages the local license tier (`Community / Evaluation`, `Starter`, or `Enterprise`), masked key, agent quotas, and registered agent identities.
+Inspects, activates, and manages the local license tier (`Community (Free)`, `Pro`, `Business`, or `Enterprise`), masked key, agent quotas, and registered agent identities.
 
 ```bash
 # View license tier and agent quota (or agentaction license status)
@@ -263,7 +265,7 @@ agentaction license
 agentaction license status
 
 # Activate a commercial license key locally
-agentaction license activate aa_lic_starter_corp_12345
+agentaction license activate aa_lic_business_corp_12345
 agentaction license activate aa_lic_enterprise_corp_99999
 
 # Point to custom audit database or config
@@ -271,10 +273,11 @@ agentaction license status --db-path /var/log/agentaction_audit.db
 ```
 
 *Supported Subscription Tiers:*
-* **Community / Evaluation Tier ($0/month):** 1 active autonomous agent for local evaluation and testing.
-* **Starter Tier ($499/month):** Up to **5 active autonomous agents**, dynamic budget limits, and local integration pipeline. If a 6th distinct agent sends an action request, it is deterministically blocked fail-closed with:
-  `LICENSE_AGENT_LIMIT_EXCEEDED: Starter plan allows up to 5 agents. Upgrade to Enterprise ($9,999/mo) for unlimited agents.`
-* **Enterprise Tier ($9,999/month):** **Unlimited active autonomous agents**, enterprise database protection, and dedicated sub-millisecond inspection architecture.
+* **Community (Free) ($0/month):** Up to **1 active autonomous agent** (`max_agents: 1`) and **5,000 monthly actions** (`max_monthly_actions: 5000`). Self-hosted core is free; 5,000 monthly actions applies to cloud/tracked usage.
+* **Pro ($79/month):** Up to **3 active autonomous agents** (`max_agents: 3`) and **100,000 monthly actions** (`max_monthly_actions: 100000`).
+* **Business ($499/month):** Up to **15 active autonomous agents** (`max_agents: 15`) and **1,000,000 monthly actions** (`max_monthly_actions: 1000000`), dynamic budget limits, and local integration pipeline. If a 16th distinct agent sends an action request, it is deterministically blocked fail-closed with:
+  `LICENSE_AGENT_LIMIT_EXCEEDED: Business plan allows up to 15 agents. Upgrade to Enterprise ($9,999/mo) for unlimited agents.`
+* **Enterprise ($9,999/month):** **Unlimited active autonomous agents** and **unlimited monthly actions**, enterprise database protection, and dedicated sub-millisecond inspection architecture.
 * **100% Offline Runtime:** License state is stored and verified locally in SQLite (`license_state` table) and `agentaction.yaml`. Zero external network calls are performed per authorization request.
 * **Registered Agent Identities Table:** Renders every active agent identity with status (`AUTHORIZED` vs `BLOCKED (OVER QUOTA)`). Only approved actions count toward quota consumption.
 
@@ -516,25 +519,30 @@ All tests execute against isolated temporary directories and mock configurations
 
 Select your deployment tier below to evaluate locally or unlock full commercial repository access. Payments are processed securely via Stripe.
 
-| Tier | Price | Capabilities | Access / Stripe Checkout |
-|---|---:|---|---|
-| **Community / Evaluation Tier** | $0/month | 1 active autonomous agent for local evaluation and testing; CLI quickstart & `agentaction simulate` access | Free Local Evaluation (`agentaction init`) |
-| **Starter Tier** | $499/month | Up to 5 active autonomous agents, dynamic budget limits, and local integration pipeline | [Unlock Starter Tier License Key](https://buy.stripe.com/bJe28reoF6Cv9Ji5idc7u00) |
-| **Enterprise Tier** | $9,999/month | Unlimited active autonomous agents, enterprise database protection, and dedicated sub-millisecond inspection architecture | [Unlock Enterprise Tier License Key](https://buy.stripe.com/aFa9AT1BTd0T8Fe11Xc7u01) |
+| Tier | Price | `max_agents` | `max_monthly_actions` | Capabilities | Access / Stripe Checkout |
+|---|---:|---:|---:|---|---|
+| **Community (Free)** | $0/month | 1 | 5000 | Local evaluation and testing; CLI quickstart & `agentaction simulate` access | Free Local Evaluation (`agentaction init`) |
+| **Pro** | $79/month | 3 | 100000 | Multi-agent policy enforcement & local audit trail | Stripe Checkout (`pro`) |
+| **Business** | $499/month | 15 | 1000000 | Dynamic budget limits and local integration pipeline | [Unlock Business License Key](https://buy.stripe.com/bJe28reoF6Cv9Ji5idc7u00) |
+| **Enterprise** | $9,999/month | unlimited | unlimited | Enterprise database protection and dedicated sub-millisecond inspection architecture | [Unlock Enterprise License Key](https://buy.stripe.com/aFa9AT1BTd0T8Fe11Xc7u01) |
+
+> **Note:** Self-hosted core is free; 5,000 monthly actions applies to cloud/tracked usage.
 
 ### Direct Activation Links
 
-* **Community / Evaluation Tier ($0/month):** 1 active autonomous agent for local evaluation and testing via CLI quickstart and `agentaction simulate`.
+* **Community (Free) ($0/month):** Up to 1 active autonomous agent and 5,000 monthly actions (self-hosted core is free; 5,000 monthly actions applies to cloud/tracked usage).
 
-* **Starter Tier ($499/month):** Up to 5 active autonomous agents, dynamic budget limits, and local integration pipeline.  
-  👉 [Unlock Starter Tier License Key](https://buy.stripe.com/bJe28reoF6Cv9Ji5idc7u00)
+* **Pro ($79/month):** Up to 3 active autonomous agents and 100,000 monthly actions.
 
-* **Enterprise Tier ($9,999/month):** Unlimited active autonomous agents, enterprise database protection, and dedicated sub-millisecond inspection architecture.  
-  👉 [Unlock Enterprise Tier License Key](https://buy.stripe.com/aFa9AT1BTd0T8Fe11Xc7u01)
+* **Business ($499/month):** Up to 15 active autonomous agents, 1,000,000 monthly actions, dynamic budget limits, and local integration pipeline.  
+  👉 [Unlock Business License Key](https://buy.stripe.com/bJe28reoF6Cv9Ji5idc7u00)
+
+* **Enterprise ($9,999/month):** Unlimited active autonomous agents, unlimited monthly actions, enterprise database protection, and dedicated sub-millisecond inspection architecture.  
+  👉 [Unlock Enterprise License Key](https://buy.stripe.com/aFa9AT1BTd0T8Fe11Xc7u01)
 
 ---
 
 ## License
 
-AgentAction Gateway is distributed under the proprietary license specified in the `LICENSE` file. Commercial licensing, Starter Tier activation keys, and Enterprise Tier onboarding are provided upon subscription checkout.
+AgentAction Gateway is distributed under the proprietary license specified in the `LICENSE` file. Commercial licensing, Pro / Business activation keys, and Enterprise onboarding are provided upon subscription checkout.
 

@@ -135,24 +135,29 @@ def test_cors_restrictions(test_client):
     assert "access-control-allow-origin" not in res_disallowed.headers
 
 
-def test_api_license_tier_enforcement_five_agents_and_sixth_blocked(temp_dir: Path):
-    """End-to-end HTTP verification of the 5-agent Starter tier limit."""
-    db_path = temp_dir / "starter_audit.db"
+def test_api_license_tier_enforcement_fifteen_agents_and_sixteenth_blocked(temp_dir: Path):
+    """End-to-end HTTP verification of the 15-agent Business tier limit."""
+    db_path = temp_dir / "business_audit.db"
     store = AuditStore(db_path)
     from agentaction_gateway.config import LicenseConfig
     config = GatewayConfig(
         storage=StorageConfig(database_path=str(db_path)),
-        license=LicenseConfig(license_key=make_test_license_key("starter"), tier="starter", max_agents=5),
+        license=LicenseConfig(
+            license_key=make_test_license_key("business"),
+            tier="business",
+            max_agents=15,
+            max_monthly_actions=1_000_000,
+        ),
     )
     app = create_app(config=config, audit_store=store)
     client = TestClient(app)
 
-    # 1. Authorize actions for 5 distinct agents -> all approved
-    for i in range(1, 6):
+    # 1. Authorize actions for 15 distinct agents -> all approved
+    for i in range(1, 16):
         res = client.post(
             "/v1/authorize",
             json={
-                "agent_id": f"agent-starter-{i}",
+                "agent_id": f"agent-business-{i}",
                 "action": "stripe.refund_issue",
                 "amount": "25.00",
                 "currency": "USD",
@@ -161,33 +166,33 @@ def test_api_license_tier_enforcement_five_agents_and_sixth_blocked(temp_dir: Pa
         assert res.status_code == 200
         assert res.json()["decision"] == "APPROVED"
 
-    # Distinct registered agents in DB must be exactly 5
-    assert len(store.get_registered_agents()) == 5
+    # Distinct registered agents in DB must be exactly 15
+    assert len(store.get_registered_agents()) == 15
 
-    # 2. 6th distinct agent sends a request -> MUST be BLOCKED with exact reason
-    res_6th = client.post(
+    # 2. 16th distinct agent sends a request -> MUST be BLOCKED with exact reason
+    res_16th = client.post(
         "/v1/authorize",
         json={
-            "agent_id": "agent-starter-6",
+            "agent_id": "agent-business-16",
             "action": "stripe.refund_issue",
             "amount": "25.00",
             "currency": "USD",
         },
     )
-    assert res_6th.status_code == 200
-    data_6th = res_6th.json()
-    assert data_6th["decision"] == "BLOCKED"
-    assert "LICENSE_AGENT_LIMIT_EXCEEDED" in data_6th["reason"]
-    assert "Starter plan allows up to 5 agents" in data_6th["reason"]
+    assert res_16th.status_code == 200
+    data_16th = res_16th.json()
+    assert data_16th["decision"] == "BLOCKED"
+    assert "LICENSE_AGENT_LIMIT_EXCEEDED" in data_16th["reason"]
+    assert "Business plan allows up to 15 agents" in data_16th["reason"]
 
-    # Blocked 6th agent MUST NOT be counted towards registered agents
-    assert len(store.get_registered_agents()) == 5
+    # Blocked 16th agent MUST NOT be counted towards registered agents
+    assert len(store.get_registered_agents()) == 15
 
-    # 3. Existing registered agent (e.g. agent-starter-1) can still execute actions
+    # 3. Existing registered agent (e.g. agent-business-1) can still execute actions
     res_existing = client.post(
         "/v1/authorize",
         json={
-            "agent_id": "agent-starter-1",
+            "agent_id": "agent-business-1",
             "action": "stripe.refund_issue",
             "amount": "15.00",
             "currency": "USD",
@@ -228,7 +233,7 @@ def test_api_community_default_allows_one_agent_blocks_second(temp_dir: Path):
     )
     assert res2.status_code == 200
     assert res2.json()["decision"] == "BLOCKED"
-    assert "Community / Evaluation tier allows 1 agent" in res2.json()["reason"]
+    assert "Community plan allows up to 1 agent" in res2.json()["reason"]
 
 
 def test_api_inactive_license_fails_closed(temp_dir: Path):
@@ -238,7 +243,7 @@ def test_api_inactive_license_fails_closed(temp_dir: Path):
     from agentaction_gateway.config import LicenseConfig
     config = GatewayConfig(
         storage=StorageConfig(database_path=str(db_path)),
-        license=LicenseConfig(license_key=None, tier="starter"),
+        license=LicenseConfig(license_key=None, tier="business"),
     )
     app = create_app(config=config, audit_store=store)
     client = TestClient(app)

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from pydantic import BaseModel
 import stripe
 
-from licensing_server.database import TokenDatabase
+from licensing_server.database import TokenDatabase, normalize_tier
 from licensing_server.email_delivery import send_license_email
 from licensing_server.installer_script import generate_installer_bash_script
 
@@ -20,7 +20,77 @@ from licensing_server.installer_script import generate_installer_bash_script
 class TestTokenRequest(BaseModel):
     email: Optional[str] = "dev-customer@agentaction.io"
     session_id: Optional[str] = None
-    tier: Optional[str] = "starter"
+    tier: Optional[str] = "business"
+
+
+TIER_DISPLAY_LABELS = {
+    "community": "Community (Free) ($0/month · Max 1 AI Agent · 5,000 Monthly Actions)",
+    "pro": "Pro ($79/month · Max 3 AI Agents · 100,000 Monthly Actions)",
+    "business": "Business ($499/month · Max 15 AI Agents · 1,000,000 Monthly Actions)",
+    "enterprise": "Enterprise ($9,999/month · Unlimited AI Agents · Unlimited Monthly Actions)",
+}
+
+
+def _extract_stripe_price_ids(session: dict) -> list[str]:
+    price_ids: list[str] = []
+    metadata = session.get("metadata") or {}
+    if metadata.get("price_id"):
+        price_ids.append(str(metadata["price_id"]).strip())
+    if session.get("price_id"):
+        price_ids.append(str(session["price_id"]).strip())
+    for items_key in ("line_items", "lines"):
+        items = session.get(items_key)
+        if isinstance(items, dict):
+            for entry in items.get("data") or []:
+                if isinstance(entry, dict):
+                    price_obj = entry.get("price") or {}
+                    if isinstance(price_obj, dict) and price_obj.get("id"):
+                        price_ids.append(str(price_obj["id"]).strip())
+    return price_ids
+
+
+def _resolve_tier_from_stripe_session(session: dict, session_id: str) -> str:
+    env_price_map = {
+        os.getenv("STRIPE_PRICE_ID_PRO", "").strip(): "pro",
+        os.getenv("STRIPE_PRICE_ID_BUSINESS", "").strip(): "business",
+        os.getenv("STRIPE_PRICE_ID_ENTERPRISE", "").strip(): "enterprise",
+    }
+    env_price_map.pop("", None)
+    for pid in _extract_stripe_price_ids(session):
+        if pid in env_price_map:
+            return env_price_map[pid]
+
+    metadata = session.get("metadata") or {}
+    tier_meta = str(metadata.get("tier", "")).strip().lower()
+    if tier_meta:
+        try:
+            resolved = normalize_tier(tier_meta)
+            if resolved in ("pro", "business", "enterprise"):
+                return resolved
+        except ValueError:
+            pass
+
+    amount = session.get("amount_total") or session.get("amount_paid") or 0
+    try:
+        amount_int = int(amount)
+    except (TypeError, ValueError):
+        amount_int = 0
+
+    if amount_int >= 900000:
+        return "enterprise"
+    if amount_int >= 40000:
+        return "business"
+    if amount_int >= 7000:
+        return "pro"
+
+    sid_lower = session_id.lower()
+    if "enterprise" in sid_lower:
+        return "enterprise"
+    if "business" in sid_lower:
+        return "business"
+    if "pro" in sid_lower:
+        return "pro"
+    return "business"
 
 
 def _resolve_base_url(request: Request) -> str:
@@ -216,17 +286,9 @@ def create_licensing_app(
             )
             session_id = session.get("id") or f"cs_{uuid.uuid4().hex}"
 
-            # Detect tier from amount_total / amount_paid or metadata
-            amount = session.get("amount_total") or session.get("amount_paid") or 0
-            metadata = session.get("metadata") or {}
-            tier_meta = metadata.get("tier", "").lower()
-
-            if amount >= 900000 or tier_meta == "enterprise" or "enterprise" in session_id:
-                tier = "enterprise"
-                tier_label = "Enterprise ($9,999/month / Unlimited AI Agents)"
-            else:
-                tier = "starter"
-                tier_label = "Starter ($499/month / Max 5 AI Agents)"
+            # Detect tier from Stripe price ID env vars, metadata, or amount_total / amount_paid
+            tier = _resolve_tier_from_stripe_session(session, session_id)
+            tier_label = TIER_DISPLAY_LABELS.get(tier, TIER_DISPLAY_LABELS["business"])
 
             current_env = (app.state.env or os.getenv("ENV", "production")).lower()
             signing_key = (
@@ -341,11 +403,8 @@ def create_licensing_app(
             )
 
         base_url = _resolve_base_url(request)
-        tier_raw = str(bundle.get("tier", "starter")).lower()
-        if tier_raw == "enterprise":
-            tier_label = "Enterprise Tier ($9,999/month · Unlimited AI Agents)"
-        else:
-            tier_label = "Starter Tier ($499/month · Up to 5 AI Agents)"
+        tier_raw = normalize_tier(str(bundle.get("tier", "business")))
+        tier_label = TIER_DISPLAY_LABELS.get(tier_raw, TIER_DISPLAY_LABELS["business"])
 
         escaped_tier = html.escape(tier_label, quote=True)
         escaped_email = html.escape(str(bundle.get("customer_email", "")), quote=True)
@@ -419,7 +478,7 @@ def create_licensing_app(
             )
 
         customer_email = token_info.get("customer_email", "customer@agentaction.io")
-        license_key = token_info.get("license_key") or "aa_lic_starter_499"
+        license_key = token_info.get("license_key") or "aa_lic_business_499"
 
         # Construct protected package download URL
         base_url = os.getenv("BASE_URL") or f"{request.url.scheme}://{request.url.netloc}"
@@ -532,8 +591,8 @@ def create_licensing_app(
 
         email = (payload and payload.email) or "dev-customer@agentaction.io"
         session_id = (payload and payload.session_id) or f"cs_test_{uuid.uuid4().hex[:16]}"
-        tier = (payload and payload.tier) or "starter"
-        tier_clean = "enterprise" if "enterprise" in str(tier).lower() else "starter"
+        tier = (payload and payload.tier) or "business"
+        tier_clean = normalize_tier(tier)
 
         signing_key = (
             app.state.signing_private_key
@@ -551,7 +610,7 @@ def create_licensing_app(
 
         base_url = _resolve_base_url(request)
         install_command = f"curl -fsSL {base_url}/install?token={token} | bash"
-        tier_label = "Enterprise ($9,999 / Unlimited AI Agents)" if tier_clean == "enterprise" else "Starter ($499 / Max 5 AI Agents)"
+        tier_label = TIER_DISPLAY_LABELS.get(tier_clean, TIER_DISPLAY_LABELS["business"])
 
         return JSONResponse(
             status_code=status.HTTP_200_OK,

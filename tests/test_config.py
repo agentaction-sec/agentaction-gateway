@@ -25,6 +25,7 @@ def test_generate_default_config_yaml():
     assert "cloud.gpu_cluster_scale" in yaml_text
     assert 'tier: "community"' in yaml_text
     assert "max_agents: 1" in yaml_text
+    assert "max_monthly_actions: 5000" in yaml_text
 
 
 def test_load_valid_config(temp_dir: Path):
@@ -40,6 +41,7 @@ def test_load_valid_config(temp_dir: Path):
     assert cfg.license.is_community is True
     assert cfg.license.is_active is True
     assert cfg.license.effective_max_agents == 1
+    assert cfg.license.effective_max_monthly_actions == 5000
     assert "delete_production_database" in cfg.policy.blocked_actions
     assert "crypto.treasury_swap" in cfg.policy.blocked_actions
     assert "payroll.bonus_disburse" in cfg.policy.blocked_actions
@@ -47,11 +49,32 @@ def test_load_valid_config(temp_dir: Path):
     assert "banking.ach_direct_debit" in cfg.policy.operational_actions
 
 
+@pytest.mark.parametrize(
+    "tier,expected_agents,expected_actions",
+    [
+        ("community", 1, 5_000),
+        ("pro", 3, 100_000),
+        ("business", 15, 1_000_000),
+        ("enterprise", None, None),
+    ],
+)
+def test_config_limit_lookup_all_tiers(temp_dir: Path, tier, expected_agents, expected_actions):
+    signed_key = make_test_license_key(tier)
+    cfg_file = temp_dir / f"agentaction_{tier}.yaml"
+    cfg_file.write_text(generate_default_config_yaml(license_key=signed_key), encoding="utf-8")
+
+    cfg = load_config(cfg_file)
+    assert cfg.license.is_active is True
+    assert cfg.license.effective_tier == tier
+    assert cfg.license.effective_max_agents == expected_agents
+    assert cfg.license.effective_max_monthly_actions == expected_actions
+
+
 def test_config_rejects_unsigned_or_tampered_yaml_tier(temp_dir: Path):
-    starter_key = make_test_license_key("starter", max_agents=5)
+    business_key = make_test_license_key("business")
     tampered_yaml = f"""
 license:
-  license_key: "{starter_key}"
+  license_key: "{business_key}"
   tier: "enterprise"
   max_agents: null
 gateway:
@@ -70,8 +93,9 @@ policy:
     cfg = load_config(cfg_file)
     assert cfg.license.is_active is True
     assert cfg.license.is_enterprise is False
-    assert cfg.license.tier == "starter"
-    assert cfg.license.effective_max_agents == 5
+    assert cfg.license.tier == "business"
+    assert cfg.license.effective_max_agents == 15
+    assert cfg.license.effective_max_monthly_actions == 1_000_000
 
     forged_yaml = """
 license:
