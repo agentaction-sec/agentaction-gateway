@@ -4,23 +4,32 @@ Copyright (c) 2026 AgentAction Security. All Rights Reserved.
 1. GRANT OF LICENSE
 Subject to the terms of this License Agreement and your selected subscription tier:
 
-- Community / Evaluation Tier ($0/month):
+- Community (Free) ($0/month):
   You are granted a non-exclusive, non-transferable license to install and run
   AgentAction Gateway locally for evaluation and testing with up to one (1)
-  active autonomous agent identity. Production multi-agent use requires an
-  active commercial subscription.
+  active autonomous agent identity and up to 5,000 monthly actions for
+  cloud/tracked usage (the self-hosted core remains free). Multi-agent
+  commercial use requires an active paid subscription.
 
-- Starter Tier ($499/month):
+- Pro ($79/month):
   Upon payment of applicable subscription fees and activation of a valid
-  commercial license key, you are granted a non-exclusive, non-transferable
-  license to deploy and operate AgentAction Gateway for up to five (5) active
-  autonomous agent identities.
+  Pro commercial license key, you are granted a non-exclusive, non-transferable
+  license to deploy and operate AgentAction Gateway for up to three (3) active
+  autonomous agent identities and up to 100,000 monthly actions.
 
-- Enterprise Tier ($9,999/month):
+- Business ($499/month):
+  Upon payment of applicable subscription fees and activation of a valid
+  Business commercial license key, you are granted a non-exclusive,
+  non-transferable license to deploy and operate AgentAction Gateway for up to
+  fifteen (15) active autonomous agent identities and up to 1,000,000 monthly
+  actions.
+
+- Enterprise ($9,999/month):
   Upon payment of applicable subscription fees and activation of a valid
   Enterprise license key, you are granted a non-exclusive, non-transferable
   license to deploy and operate AgentAction Gateway across unlimited active
-  autonomous agent identities within your organization.
+  autonomous agent identities and unlimited monthly actions within your
+  organization.
 
 2. RESTRICTIONS
 You may not:

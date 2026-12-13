@@ -3,10 +3,27 @@
 def generate_installer_bash_script(
     customer_email: str,
     token_id: str,
-    license_key: str = "aa_lic_standard_499",
+    license_key: str = "aa_lic_business_499",
     download_url: str = "",
 ) -> str:
     """Generate dynamic bash installation script for verified customer."""
+    key_lower = str(license_key).lower()
+    if "enterprise" in key_lower:
+        tier_header = "Enterprise ($9,999/month / Unlimited AI Agents / Unlimited Monthly Actions)"
+        tier_short = "Enterprise ($9,999/month)"
+        quota_line = "Unlimited distinct autonomous AI agents"
+    elif "pro" in key_lower:
+        tier_header = "Pro ($79/month / Max 3 AI Agents / 100,000 Monthly Actions)"
+        tier_short = "Pro ($79/month)"
+        quota_line = "Up to 3 distinct autonomous AI agents"
+    elif "community" in key_lower:
+        tier_header = "Community (Free) ($0/month / Max 1 AI Agent / 5,000 Monthly Actions)"
+        tier_short = "Community (Free) ($0/month)"
+        quota_line = "1 active autonomous AI agent"
+    else:
+        tier_header = "Business ($499/month / Max 15 AI Agents / 1,000,000 Monthly Actions)"
+        tier_short = "Business ($499/month)"
+        quota_line = "Up to 15 distinct autonomous AI agents"
     pkg_download_block = ""
     if download_url:
         pkg_download_block = f"""
@@ -33,7 +50,7 @@ fi
 # Customer:    {customer_email}
 # Token:       {token_id}
 # License Key: {license_key}
-# Tier:        Standard ($499 / Max 5 AI Agents)
+# Tier:        {tier_header}
 # ==============================================================================
 
 set -euo pipefail
@@ -50,7 +67,7 @@ echo -e "${{CYAN}}${{BOLD}}=====================================================
 echo -e "${{CYAN}}${{BOLD}}   AgentAction Gateway - Single-Use Automated Setup               ${{NC}}"
 echo -e "${{CYAN}}${{BOLD}}==================================================================${{NC}}"
 echo -e "Licensed Customer: ${{GREEN}}{customer_email}${{NC}}"
-echo -e "Commercial Tier:   ${{GREEN}}Standard ($499 / Max 5 Autonomous AI Agents)${{NC}}"
+echo -e "Commercial Tier:   ${{GREEN}}{tier_header}${{NC}}"
 echo -e "License Key:       ${{YELLOW}}{license_key}${{NC}}"
 echo -e "Authentication:    ${{GREEN}}Single-Use Token Verified & Burned${{NC}}"
 echo ""
@@ -105,8 +122,8 @@ echo -e "${{GREEN}}${{BOLD}}   AgentAction Gateway Installation Completed Succes
 echo -e "${{GREEN}}${{BOLD}}==================================================================${{NC}}"
 echo ""
 echo -e "Licensed Features Active:"
-echo -e "  • Commercial Tier:  ${{CYAN}}Standard ($499)${{NC}}"
-echo -e "  • Agent Quota:      ${{CYAN}}Up to 5 distinct autonomous AI agents${{NC}}"
+echo -e "  • Commercial Tier:  ${{CYAN}}{tier_short}${{NC}}"
+echo -e "  • Agent Quota:      ${{CYAN}}{quota_line}${{NC}}"
 echo -e "  • License Key:      ${{YELLOW}}{license_key}${{NC}}"
 echo ""
 echo -e "To activate your environment and test the gateway:"

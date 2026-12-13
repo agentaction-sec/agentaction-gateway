@@ -50,8 +50,8 @@ def create_app(
         if local_lic and local_lic.get("license_key"):
             candidate = LicenseConfig(
                 license_key=local_lic["license_key"],
-                tier=local_lic.get("tier", "starter"),
-                max_agents=local_lic.get("max_agents", 5),
+                tier=local_lic.get("tier", "business"),
+                max_agents=local_lic.get("max_agents", 15),
             )
             if candidate.verified_payload is not None:
                 license_cfg = candidate

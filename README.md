@@ -542,7 +542,19 @@ Select your deployment tier below to evaluate locally or unlock full commercial 
 
 ---
 
+## Contact & Support / Enterprise Inquiries
+
+For customer support, licensing assistance, security disclosures, or **Enterprise ($9,999/month)** onboarding inquiries:
+
+* **Official Contact Email:** [agentaction.gateway@gmail.com](mailto:agentaction.gateway@gmail.com)
+
+---
+
 ## License
 
 AgentAction Gateway is distributed under the proprietary license specified in the `LICENSE` file. Commercial licensing, Pro / Business activation keys, and Enterprise onboarding are provided upon subscription checkout.
+
+---
+
+*For commercial support, security advisories, or Enterprise inquiries, contact `agentaction.gateway@gmail.com`.*
 

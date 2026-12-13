@@ -226,7 +226,7 @@ class AuditStore:
     def get_registered_agents(self) -> List[str]:
         """
         Return list of distinct agent_ids that have approved decisions recorded in the audit log.
-        Used for commercial license tier compliance (e.g. max 5 distinct agents on $499 tier).
+        Used for commercial license tier compliance (e.g. max 15 distinct agents on Business $499/mo tier).
         """
         conn = self._connect()
         try:
@@ -240,7 +240,7 @@ class AuditStore:
             conn.close()
 
     def set_license_state(
-        self, license_key: str, tier: str, max_agents: Optional[int] = 5
+        self, license_key: str, tier: str, max_agents: Optional[int] = 15
     ) -> None:
         """Persist or update local commercial license state in SQLite."""
         now_utc = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
