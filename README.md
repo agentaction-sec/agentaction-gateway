@@ -522,7 +522,7 @@ Select your deployment tier below to evaluate locally or unlock full commercial 
 | Tier | Price | `max_agents` | `max_monthly_actions` | Capabilities | Access / Stripe Checkout |
 |---|---:|---:|---:|---|---|
 | **Community (Free)** | $0/month | 1 | 5000 | Local evaluation and testing; CLI quickstart & `agentaction simulate` access | Free Local Evaluation (`agentaction init`) |
-| **Pro** | $79/month | 3 | 100000 | Multi-agent policy enforcement & local audit trail | Stripe Checkout (`pro`) |
+| **Pro** | $79/month | 3 | 100000 | Multi-agent policy enforcement & local audit trail | [Unlock Pro License Key](https://buy.stripe.com/28EbJ1a8p1ib8FeaCxc7u02) |
 | **Business** | $499/month | 15 | 1000000 | Dynamic budget limits and local integration pipeline | [Unlock Business License Key](https://buy.stripe.com/bJe28reoF6Cv9Ji5idc7u00) |
 | **Enterprise** | $9,999/month | unlimited | unlimited | Enterprise database protection and dedicated sub-millisecond inspection architecture | [Unlock Enterprise License Key](https://buy.stripe.com/aFa9AT1BTd0T8Fe11Xc7u01) |
 
@@ -532,7 +532,8 @@ Select your deployment tier below to evaluate locally or unlock full commercial 
 
 * **Community (Free) ($0/month):** Up to 1 active autonomous agent and 5,000 monthly actions (self-hosted core is free; 5,000 monthly actions applies to cloud/tracked usage).
 
-* **Pro ($79/month):** Up to 3 active autonomous agents and 100,000 monthly actions.
+* **Pro ($79/month):** Up to 3 active autonomous agents and 100,000 monthly actions.  
+  👉 [Unlock Pro License Key](https://buy.stripe.com/28EbJ1a8p1ib8FeaCxc7u02)
 
 * **Business ($499/month):** Up to 15 active autonomous agents, 1,000,000 monthly actions, dynamic budget limits, and local integration pipeline.  
   👉 [Unlock Business License Key](https://buy.stripe.com/bJe28reoF6Cv9Ji5idc7u00)
