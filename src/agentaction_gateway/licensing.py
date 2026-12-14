@@ -28,7 +28,7 @@ from typing import Dict, Optional, Tuple
 # Production Ed25519 public verifying key (32 bytes / 64 hex chars).
 # Derived from the private signing seed held exclusively by licensing_server.
 # Override via AGENTACTION_LICENSE_PUBLIC_KEY in isolated test or self-hosted environments.
-DEFAULT_PUBLIC_KEY_HEX = "57108f7cece33f9bf100cb5fe237a27a3fd9a56217572d36ae6e69e4ed07237b"
+DEFAULT_PUBLIC_KEY_HEX = "ba902d61aec74296a45f1bd2962c1f1ca8c1b63c34d78c2c7d16d046b3657a71"
 ENV_PUBLIC_KEY_HEX = "AGENTACTION_LICENSE_PUBLIC_KEY"
 
 # ---------------------------------------------------------------------------
