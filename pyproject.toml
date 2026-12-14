@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentaction-gateway"
-version = "0.1.0"
+version = "1.1.0"
 description = "B2B CLI-first policy enforcement gateway and audit store for autonomous AI agents"
 readme = "README.md"
 requires-python = ">=3.11"

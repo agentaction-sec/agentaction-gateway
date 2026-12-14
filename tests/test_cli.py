@@ -23,7 +23,7 @@ def test_cli_help():
 def test_cli_version():
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0
-    assert "0.1.0" in result.output
+    assert "1.1.0" in result.output
 
 
 def test_cli_init_creates_file_and_protects_existing(temp_dir: Path):
