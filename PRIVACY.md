@@ -20,7 +20,7 @@ The Data Controller responsible for processing your personal data is:
 We follow strict data minimization principles. We do **not** use tracking cookies, advertising pixels, behavioral profiling, or third-party analytics scripts.
 
 ### A. Waitlist Registration
-* **Data collected:** Email address, selected plan of interest (`Pro`, `Business`, or `Enterprise`), timestamp of consent, and registration source.
+* **Data collected:** Email address (required), selected plan of interest (`Pro`, `Business`, `Enterprise`, or `Not sure`), optional role, optional intended use case, and timestamp/version of consent.
 * **Purpose:** To notify you when paid plans become commercially available and to send updates strictly related to your Waitlist request.
 * **Legal Basis (Art. 6(1)(a) GDPR):** Your explicit, freely given consent provided via the unchecked consent checkbox prior to submission.
 
@@ -36,7 +36,7 @@ We follow strict data minimization principles. We do **not** use tracking cookie
 
 ## 3. Data Storage, Processors, and Retention
 
-* **Hosting Provider (Data Processor):** Our web endpoints and Waitlist database are hosted on **Render** (`render.com`). Data may be processed on servers located in the European Union or the United States under Standard Contractual Clauses (SCCs) or applicable adequacy frameworks.
+* **Hosting & Database Providers (Data Processors):** Our web endpoints are hosted on **Render** (`render.com`), and our Waitlist PostgreSQL database is hosted on **Neon** (`neon.tech`) in the **EU (Frankfurt)** region. Where infrastructure routing involves transfers outside the EEA, processing is governed by Standard Contractual Clauses (SCCs) or applicable adequacy frameworks.
 * **Retention Period:** Waitlist email addresses are retained until paid plans launch and you are notified, or until you withdraw your consent / request deletion, whichever comes first. Technical logs are retained only for the period strictly necessary for security and troubleshooting.
 * **No Sale of Data:** We never sell, rent, or trade your personal data to third parties.
 
