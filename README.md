@@ -517,29 +517,29 @@ All tests execute against isolated temporary directories and mock configurations
 
 ## Commercial Licenses & Infrastructure Protection
 
-Select your deployment tier below to evaluate locally or unlock full commercial repository access. Payments are processed securely via Stripe.
+AgentAction Gateway is currently in **Free Beta** (`v1.1.0`). The self-hosted **Community** edition is free to install and evaluate locally today. Commercial checkouts for paid tiers are temporarily paused while we finalize our commercial and tax setup—join the waitlist below to be notified as soon as paid tiers open.
 
-| Tier | Price | `max_agents` | `max_monthly_actions` | Capabilities | Access / Stripe Checkout |
+| Tier | Price | `max_agents` | `max_monthly_actions` | Capabilities | Access / Availability |
 |---|---:|---:|---:|---|---|
-| **Community (Free)** | $0/month | 1 | 5000 | Local evaluation and testing; CLI quickstart & `agentaction simulate` access | Free Local Evaluation (`agentaction init`) |
-| **Pro** | $79/month | 3 | 100000 | Multi-agent policy enforcement & local audit trail | [Unlock Pro License Key](https://buy.stripe.com/28EbJ1a8p1ib8FeaCxc7u02) |
-| **Business** | $499/month | 15 | 1000000 | Dynamic budget limits and local integration pipeline | [Unlock Business License Key](https://buy.stripe.com/bJe28reoF6Cv9Ji5idc7u00) |
-| **Enterprise** | $9,999/month | unlimited | unlimited | Enterprise database protection and dedicated sub-millisecond inspection architecture | [Unlock Enterprise License Key](https://buy.stripe.com/aFa9AT1BTd0T8Fe11Xc7u01) |
+| **Community (Free)** | $0/month | 1 | 5000 | Local evaluation and testing; CLI quickstart & `agentaction simulate` access | Available Now (`agentaction init`) |
+| **Pro** | $79/month | 3 | 100000 | Multi-agent policy enforcement & local audit trail | [Join Pro Waitlist](https://agentaction-licensing.onrender.com/?tier=pro) |
+| **Business** | $499/month | 15 | 1000000 | Dynamic budget limits and local integration pipeline | [Join Business Waitlist](https://agentaction-licensing.onrender.com/?tier=business) |
+| **Enterprise** | $9,999/month | unlimited | unlimited | Enterprise database protection and dedicated sub-millisecond inspection architecture | [Join Enterprise Waitlist](https://agentaction-licensing.onrender.com/?tier=enterprise) |
 
 > **Note:** Self-hosted core is free; 5,000 monthly actions applies to cloud/tracked usage.
 
-### Direct Activation Links
+### Free Beta & Paid Tier Waitlist
 
 * **Community (Free) ($0/month):** Up to 1 active autonomous agent and 5,000 monthly actions (self-hosted core is free; 5,000 monthly actions applies to cloud/tracked usage).
 
 * **Pro ($79/month):** Up to 3 active autonomous agents and 100,000 monthly actions.  
-  👉 [Unlock Pro License Key](https://buy.stripe.com/28EbJ1a8p1ib8FeaCxc7u02)
+  👉 [Join Pro Waitlist](https://agentaction-licensing.onrender.com/?tier=pro)
 
 * **Business ($499/month):** Up to 15 active autonomous agents, 1,000,000 monthly actions, dynamic budget limits, and local integration pipeline.  
-  👉 [Unlock Business License Key](https://buy.stripe.com/bJe28reoF6Cv9Ji5idc7u00)
+  👉 [Join Business Waitlist](https://agentaction-licensing.onrender.com/?tier=business)
 
 * **Enterprise ($9,999/month):** Unlimited active autonomous agents, unlimited monthly actions, enterprise database protection, and dedicated sub-millisecond inspection architecture.  
-  👉 [Unlock Enterprise License Key](https://buy.stripe.com/aFa9AT1BTd0T8Fe11Xc7u01)
+  👉 [Join Enterprise Waitlist](https://agentaction-licensing.onrender.com/?tier=enterprise)
 
 ---
 
@@ -557,5 +557,5 @@ AgentAction Gateway is distributed under the proprietary license specified in th
 
 ---
 
-*For commercial support, security advisories, or Enterprise inquiries, contact `agentaction.gateway@gmail.com`.*
+*[Privacy Policy](PRIVACY.md) · [Terms of Service](TERMS.md) · For commercial support, security advisories, or Enterprise inquiries, contact `agentaction.gateway@gmail.com`.*
 

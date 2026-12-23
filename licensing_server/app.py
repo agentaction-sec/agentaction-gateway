@@ -13,6 +13,7 @@ from pydantic import BaseModel
 import stripe
 
 from licensing_server.database import TokenDatabase, normalize_tier
+from licensing_server.waitlist_db import WaitlistStore
 from licensing_server.email_delivery import send_license_email
 from licensing_server.installer_script import generate_installer_bash_script
 
@@ -207,6 +208,7 @@ def create_licensing_app(
     webhook_secret: Optional[str] = None,
     env: Optional[str] = None,
     signing_private_key: Optional[str] = None,
+    waitlist_store: Optional[WaitlistStore] = None,
 ) -> FastAPI:
     """Construct and configure the Licensing FastAPI application."""
     if db is None:
@@ -224,6 +226,8 @@ def create_licensing_app(
     app.state.webhook_secret = webhook_secret
     app.state.env = env
     app.state.signing_private_key = signing_private_key
+    from licensing_server.waitlist_routes import create_waitlist_router
+    app.include_router(create_waitlist_router(store=waitlist_store))
 
     @app.get("/health", tags=["Operational"])
     async def health_check() -> dict:
