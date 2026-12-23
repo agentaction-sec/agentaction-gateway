@@ -134,7 +134,7 @@ def _page_shell(title: str, body_html: str) -> str:
     {body_html}
     <div class="footer">
       <a href="/">Home &amp; Waitlist</a> &middot;
-      <a href="https://github.comagentaction-sec/agentaction-gateway/agentaction-gateway" target="_blank" rel="noopener">GitHub</a> &middot;
+      <a href="https://github.com/agentaction-sec/agentaction-gateway/agentaction-gateway" target="_blank" rel="noopener">GitHub</a> &middot;
       <a href="/privacy">Privacy Policy</a> &middot;
       <a href="/terms">Terms of Service</a> &middot;
       Contact: <a href="mailto:agentaction.gateway@gmail.com">agentaction.gateway@gmail.com</a>
@@ -219,7 +219,7 @@ def create_waitlist_router(store: Optional[WaitlistStore] = None) -> APIRouter:
         <h1>AgentAction Gateway</h1>
         <p>Deterministic policy enforcement, Decimal budget caps, and Ed25519 audit trails for autonomous AI agents and MCP tools.</p>
         <div class="note">
-          <strong>Community edition is free, self-hosted, and available now.</strong> View the code and quickstart on <a href="https://github.comagentaction-sec/agentaction-gateway/agentaction-gateway" target="_blank" rel="noopener">GitHub</a>.<br/>
+          <strong>Community edition is free, self-hosted, and available now.</strong> View the code and quickstart on <a href="https://github.com/agentaction-sec/agentaction-gateway/agentaction-gateway" target="_blank" rel="noopener">GitHub</a>.<br/>
           <strong>Pro ($79/mo), Business ($499/mo), and Enterprise ($9,999/mo) are not on sale yet.</strong>
           Paid checkouts are temporarily paused while we finalize our commercial and tax setup. Join the waitlist below and we will send you a single email when paid tiers open.
         </div>
