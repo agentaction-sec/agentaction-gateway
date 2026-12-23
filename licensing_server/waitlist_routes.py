@@ -1,6 +1,7 @@
 """HTML routes for the Waitlist homepage, Privacy Policy, and Terms of Service."""
 
 import html
+import re
 import os
 from pathlib import Path
 from typing import Optional
@@ -142,17 +143,58 @@ def _page_shell(title: str, body_html: str) -> str:
 </html>"""
 
 
+def _inline_md(t: str) -> str:
+    s = html.escape(t)
+    s = re.sub(r"`([^`]+)`", r"<code style=\"background:#030712;padding:2px 6px;border-radius:4px;color:#a7f3d0;\">\1</code>", s)
+    s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", s)
+    return s
+
+
 def _render_markdown_doc(filename: str, fallback_title: str) -> str:
     doc_path = _REPO_ROOT / filename
-    if doc_path.exists():
-        raw = doc_path.read_text(encoding="utf-8")
-    else:
-        raw = f"{fallback_title}\n\nDocument unavailable."
-    escaped = html.escape(raw)
-    return _page_shell(
-        fallback_title,
-        f"<pre style=\"white-space: pre-wrap; color: #e5e7eb; font-family: inherit;\">{escaped}</pre>",
-    )
+    raw = doc_path.read_text(encoding="utf-8") if doc_path.exists() else f"# {fallback_title}\n\nDocument unavailable."
+    out, in_list = [], False
+    for line in raw.splitlines():
+        st = line.strip()
+        if not st:
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            continue
+        if st == "---":
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append("<hr style=\"border:0;border-top:1px solid #1f2937;margin:22px 0;\" />")
+        elif st.startswith("### "):
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append(f"<h3 style=\"font-size:1rem;color:#f3f4f6;margin:18px 0 6px;\">{_inline_md(st[4:])}</h3>")
+        elif st.startswith("## "):
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append(f"<h2>{_inline_md(st[3:])}</h2>")
+        elif st.startswith("# "):
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append(f"<h1>{_inline_md(st[2:])}</h1>")
+        elif st.startswith("* "):
+            if not in_list:
+                out.append("<ul style=\"padding-left:20px;margin:10px 0;\">")
+                in_list = True
+            out.append(f"<li style=\"margin:6px 0;\">{_inline_md(st[2:])}</li>")
+        else:
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append(f"<p style=\"margin:10px 0;\">{_inline_md(st)}</p>")
+    if in_list:
+        out.append("</ul>")
+    return _page_shell(fallback_title, "\n".join(out))
 
 
 def create_waitlist_router(store: Optional[WaitlistStore] = None) -> APIRouter:
