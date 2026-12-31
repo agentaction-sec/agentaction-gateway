@@ -171,3 +171,100 @@ def test_simulate_exits_nonzero_on_malformed_existing_config(temp_dir: Path):
     res = runner.invoke(cli_app, ["simulate", "--config", str(bad_cfg)])
     assert res.exit_code == 1
     assert "Configuration error" in res.output
+
+
+def test_authorize_bearer_token_auth_when_configured(temp_dir: Path, monkeypatch):
+    monkeypatch.setenv("AGENTACTION_API_TOKEN", "secret-token-xyz")
+    db_path = temp_dir / "auth_audit.db"
+    store = AuditStore(db_path)
+    cfg = GatewayConfig(
+        storage=StorageConfig(database_path=str(db_path)),
+        license=LicenseConfig(license_key=make_test_license_key("business"), tier="business", max_agents=15),
+    )
+    client = TestClient(create_app(config=cfg, audit_store=store))
+    payload = {"agent_id": "agent-auth-1", "action": "stripe.refund_issue", "amount": "10.00", "currency": "USD"}
+
+    # Missing header -> 401
+    assert client.post("/v1/authorize", json=payload).status_code == 401
+    # Wrong token -> 401
+    assert client.post("/v1/authorize", json=payload, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    # Valid Bearer token -> 200
+    ok = client.post("/v1/authorize", json=payload, headers={"Authorization": "Bearer secret-token-xyz"})
+    assert ok.status_code == 200
+    assert ok.json()["decision"] == "APPROVED"
+
+
+def test_oversized_body_and_metadata_rejected(temp_dir: Path):
+    db_path = temp_dir / "dos_audit.db"
+    store = AuditStore(db_path)
+    cfg = GatewayConfig(
+        storage=StorageConfig(database_path=str(db_path)),
+        license=LicenseConfig(license_key=make_test_license_key("business"), tier="business", max_agents=15),
+    )
+    client = TestClient(create_app(config=cfg, audit_store=store))
+
+    # > 64 KiB body -> 413
+    big_body = '{"agent_id":"a","action":"b","metadata":{"x":"' + ("A" * 70_000) + '"}}'
+    res_413 = client.post("/v1/authorize", content=big_body, headers={"Content-Type": "application/json"})
+    assert res_413.status_code == 413
+
+    # > 32 metadata keys -> 422
+    too_many_keys = {f"k{i}": i for i in range(33)}
+    res_422 = client.post(
+        "/v1/authorize",
+        json={"agent_id": "agent-dos", "action": "stripe.refund_issue", "metadata": too_many_keys},
+    )
+    assert res_422.status_code == 422
+
+
+def test_expired_signed_license_key_rejected_outside_cache():
+    import time
+    from agentaction_gateway.licensing import sign_license_key, verify_signed_license_key
+    from tests.conftest import TEST_PUBLIC_KEY_HEX, TEST_SIGNING_PRIVATE_KEY
+
+    past_exp = int(time.time()) - 60
+    expired_key = sign_license_key("business", TEST_SIGNING_PRIVATE_KEY, exp=past_exp)
+
+    # Rejected on first call AND repeated call (cache must not serve expired keys as valid)
+    assert verify_signed_license_key(expired_key, public_key_hex=TEST_PUBLIC_KEY_HEX) is None
+    assert verify_signed_license_key(expired_key, public_key_hex=TEST_PUBLIC_KEY_HEX) is None
+
+    future_exp = int(time.time()) + 3600
+    valid_key = sign_license_key("business", TEST_SIGNING_PRIVATE_KEY, exp=future_exp)
+    verified = verify_signed_license_key(valid_key, public_key_hex=TEST_PUBLIC_KEY_HEX)
+    assert verified is not None
+    assert verified.exp == future_exp
+
+
+def test_sensitive_metadata_redacted_in_audit_log(temp_dir: Path):
+    import json
+
+    db_path = temp_dir / "redact_audit.db"
+    store = AuditStore(db_path)
+    cfg = GatewayConfig(
+        storage=StorageConfig(database_path=str(db_path)),
+        license=LicenseConfig(license_key=make_test_license_key("business"), tier="business", max_agents=15),
+    )
+    client = TestClient(create_app(config=cfg, audit_store=store))
+
+    res = client.post(
+        "/v1/authorize",
+        json={
+            "agent_id": "agent-redact",
+            "action": "stripe.refund_issue",
+            "amount": "10.00",
+            "currency": "USD",
+            "metadata": {
+                "api_key": "sk-secret",
+                "nested": {"password": "123", "invoice": "inv_1"},
+            },
+        },
+    )
+    assert res.status_code == 200
+    stored = store.get_recent(limit=1)[0]
+    parsed = json.loads(stored.metadata)
+    assert parsed["api_key"] == "[REDACTED]"
+    assert parsed["nested"]["password"] == "[REDACTED]"
+    assert parsed["nested"]["invoice"] == "inv_1"
+    assert "sk-secret" not in stored.metadata
+    assert '"123"' not in stored.metadata

@@ -1,6 +1,7 @@
 """Data transfer objects, request/response models, and validation schemas."""
 
 from enum import Enum
+import json
 import re
 from typing import Any, Dict, Optional
 import unicodedata
@@ -43,16 +44,53 @@ class AuthorizeRequest(BaseModel):
     )
     amount: Optional[str] = Field(
         default=None,
+        max_length=32,
         description="Optional monetary amount formatted as a decimal string (e.g. '120.50').",
     )
     currency: Optional[str] = Field(
         default=None,
+        max_length=8,
         description="Optional 3-letter ISO-4217 currency code (e.g. 'USD'). Defaults to policy currency.",
     )
     metadata: Optional[Dict[str, Any]] = Field(
         default=None,
         description="Optional key-value metadata associated with the action for audit inspection.",
     )
+
+    @field_validator("metadata")
+    @classmethod
+    def validate_metadata_bounds(cls, v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if v is None:
+            return None
+        if len(v) > 32:
+            raise ValueError("Metadata exceeds maximum of 32 top-level keys.")
+
+        key_count = 0
+
+        def _check_depth(obj: Any, depth: int) -> None:
+            nonlocal key_count
+            if depth > 4:
+                raise ValueError("Metadata nesting depth exceeds maximum of 4.")
+            if isinstance(obj, dict):
+                key_count += len(obj)
+                if key_count > 32:
+                    raise ValueError("Metadata exceeds maximum of 32 total keys.")
+                for val in obj.values():
+                    if isinstance(val, (dict, list)):
+                        _check_depth(val, depth + 1)
+            elif isinstance(obj, list):
+                for item in obj:
+                    if isinstance(item, (dict, list)):
+                        _check_depth(item, depth + 1)
+
+        _check_depth(v, 1)
+        try:
+            serialized_len = len(json.dumps(v).encode("utf-8"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Metadata must be JSON-serializable.") from exc
+        if serialized_len > 8192:
+            raise ValueError("Metadata serialized JSON size exceeds maximum of 8192 bytes.")
+        return v
 
     @field_validator("agent_id", "action")
     @classmethod

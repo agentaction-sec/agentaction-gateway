@@ -158,6 +158,12 @@ def start_command(
             for warn in check_sensitive_file_permissions(Path(key_file_val), is_private_key=True):
                 console.print(f"[bold yellow]⚠ {warn}[/bold yellow]")
 
+    if not (cfg.gateway.api_token or os.getenv("AGENTACTION_API_TOKEN")):
+        console.print(
+            "[bold yellow]⚠ Security warning:[/bold yellow] No API token configured for POST /v1/authorize. "
+            "Set [cyan]AGENTACTION_API_TOKEN[/cyan] (or [cyan]gateway.api_token[/cyan] in agentaction.yaml) in production."
+        )
+
     listen_host = host or cfg.gateway.host
     listen_port = port or cfg.gateway.port
 

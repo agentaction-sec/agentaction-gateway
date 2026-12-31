@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import secrets
+import time
 from typing import Dict, Optional, Tuple
 
 # Production Ed25519 public verifying key (32 bytes / 64 hex chars).
@@ -220,6 +221,7 @@ class VerifiedLicensePayload:
     max_agents: Optional[int]
     max_monthly_actions: Optional[int]
     version: int = 1
+    exp: Optional[int] = None
 
 
 def sign_license_key(
@@ -228,6 +230,7 @@ def sign_license_key(
     max_agents: Optional[int] = None,
     max_monthly_actions: Optional[int] = None,
     key_id: Optional[str] = None,
+    exp: Optional[int] = None,
 ) -> str:
     """Mint a cryptographically signed offline license key (server-side only)."""
     clean_tier = str(tier).strip().lower()
@@ -255,6 +258,10 @@ def sign_license_key(
         "tier": clean_tier,
         "v": 1,
     }
+    if exp is not None:
+        if isinstance(exp, bool) or not isinstance(exp, int) or exp <= 0:
+            raise ValueError("exp must be a positive Unix timestamp integer.")
+        payload_obj["exp"] = exp
     payload_bytes = json.dumps(payload_obj, separators=(",", ":"), sort_keys=True).encode("utf-8")
     payload_b64 = _b64url_encode(payload_bytes)
     signing_input = f"v1:{clean_tier}:{payload_b64}".encode("ascii")
@@ -317,12 +324,20 @@ def _verify_signed_key_cached(clean: str, pub_hex: str) -> Optional[VerifiedLice
             ):
                 return None
 
+        raw_exp = claims.get("exp")
+        exp_val: Optional[int] = None
+        if raw_exp is not None:
+            if isinstance(raw_exp, bool) or not isinstance(raw_exp, int) or raw_exp <= 0:
+                return None
+            exp_val = raw_exp
+
         return VerifiedLicensePayload(
             key_id=key_id,
             tier=claim_tier,
             max_agents=max_agents,
             max_monthly_actions=max_monthly_actions,
             version=version,
+            exp=exp_val,
         )
     except Exception:
         return None
@@ -334,7 +349,7 @@ def verify_signed_license_key(
 ) -> Optional[VerifiedLicensePayload]:
     """
     Verify an offline commercial license key against the embedded Ed25519 public key.
-    Returns VerifiedLicensePayload when signature and payload claims are valid, else None.
+    Returns VerifiedLicensePayload when signature, payload claims, and expiry are valid, else None.
     """
     if not license_key or not isinstance(license_key, str):
         return None
@@ -343,4 +358,9 @@ def verify_signed_license_key(
         return None
 
     pub_hex = (public_key_hex or os.getenv(ENV_PUBLIC_KEY_HEX) or DEFAULT_PUBLIC_KEY_HEX).strip().lower()
-    return _verify_signed_key_cached(clean, pub_hex)
+    payload = _verify_signed_key_cached(clean, pub_hex)
+    if payload is None:
+        return None
+    if payload.exp is not None and int(time.time()) >= payload.exp:
+        return None
+    return payload

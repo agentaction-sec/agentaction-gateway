@@ -60,6 +60,7 @@ class GatewayServerConfig:
     host: str = "127.0.0.1"
     port: int = 8000
     cors_origins: List[str] = field(default_factory=lambda: ["http://127.0.0.1", "http://localhost"])
+    api_token: Optional[str] = None
 
     def validate(self) -> None:
         if not self.host or not isinstance(self.host, str):
@@ -357,10 +358,14 @@ def load_config(config_path: Optional[Path | str] = None) -> GatewayConfig:
     gw_raw = data.get("gateway", {})
     if not isinstance(gw_raw, dict):
         raise ConfigError("The 'gateway' section must be a dictionary.")
+    raw_api_token = gw_raw.get("api_token") or os.getenv("AGENTACTION_API_TOKEN") or None
+    if raw_api_token is not None:
+        raw_api_token = str(raw_api_token).strip() or None
     gw_config = GatewayServerConfig(
         host=str(gw_raw.get("host", "127.0.0.1")),
         port=int(gw_raw.get("port", 8000)),
         cors_origins=list(gw_raw.get("cors_origins", ["http://127.0.0.1", "http://localhost"])),
+        api_token=raw_api_token,
     )
 
     # Parse storage section

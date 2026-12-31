@@ -2,10 +2,13 @@
 
 from datetime import datetime, timezone
 from decimal import Decimal
+import hmac
 import json
+import os
+import re
 from typing import Any, Dict, Optional
 
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -23,6 +26,98 @@ from agentaction_gateway.schemas import (
 )
 
 GATEWAY_VERSION = "1.1.0"
+MAX_REQUEST_BODY_BYTES = 65_536
+_SENSITIVE_KEY_PARTS = (
+    "api_key",
+    "token",
+    "secret",
+    "password",
+    "authorization",
+    "private_key",
+    "license_key",
+    "cookie",
+)
+_QUOTED_VALUE_RE = re.compile(r"'[^']*'")
+
+
+def _redact_metadata(obj: Any) -> Any:
+    """Recursively redact sensitive metadata values before audit logging."""
+    if isinstance(obj, dict):
+        redacted: Dict[str, Any] = {}
+        for key, value in obj.items():
+            key_lower = str(key).lower()
+            if any(part in key_lower for part in _SENSITIVE_KEY_PARTS):
+                redacted[key] = "[REDACTED]"
+            else:
+                redacted[key] = _redact_metadata(value)
+        return redacted
+    if isinstance(obj, list):
+        return [_redact_metadata(item) for item in obj]
+    return obj
+
+
+class _BodySizeLimitMiddleware:
+    """Pure ASGI middleware enforcing a strict request body byte limit (HTTP 413)."""
+
+    def __init__(self, app: Any, max_bytes: int = MAX_REQUEST_BODY_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        cl_raw = headers.get(b"content-length")
+        if cl_raw is not None:
+            try:
+                if int(cl_raw) > self.max_bytes:
+                    resp = JSONResponse(
+                        status_code=413,
+                        content={"error": f"Request body exceeds maximum allowed size of {self.max_bytes} bytes."},
+                    )
+                    await resp(scope, receive, send)
+                    return
+            except ValueError:
+                resp = JSONResponse(status_code=400, content={"error": "Invalid Content-Length header."})
+                await resp(scope, receive, send)
+                return
+
+        if scope.get("method") in ("POST", "PUT", "PATCH"):
+            chunks = []
+            total = 0
+            while True:
+                message = await receive()
+                if message["type"] != "http.request":
+                    break
+                chunk = message.get("body", b"")
+                total += len(chunk)
+                if total > self.max_bytes:
+                    resp = JSONResponse(
+                        status_code=413,
+                        content={"error": f"Request body exceeds maximum allowed size of {self.max_bytes} bytes."},
+                    )
+                    await resp(scope, receive, send)
+                    return
+                chunks.append(chunk)
+                if not message.get("more_body", False):
+                    break
+
+            full_body = b"".join(chunks)
+            sent = False
+
+            async def _replay_receive() -> Dict[str, Any]:
+                nonlocal sent
+                if not sent:
+                    sent = True
+                    return {"type": "http.request", "body": full_body, "more_body": False}
+                return {"type": "http.disconnect"}
+
+            await self.app(scope, _replay_receive, send)
+            return
+
+        await self.app(scope, receive, send)
 
 
 def create_app(
@@ -85,15 +180,18 @@ def create_app(
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization"],
     )
+    app.add_middleware(_BodySizeLimitMiddleware, max_bytes=MAX_REQUEST_BODY_BYTES)
 
-    # Hardened error handlers: prevent tracebacks from leaking in API responses
+    # Hardened error handlers: prevent tracebacks and raw inputs from leaking in API responses
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
         errors = []
         for err in exc.errors():
             loc = " -> ".join(str(p) for p in err.get("loc", []))
-            msg = err.get("msg", "Invalid value")
-            errors.append(f"{loc}: {msg}")
+            msg = str(err.get("msg", "Invalid value"))
+            # Strip quoted offending input fragments so secrets never echo back
+            sanitized_msg = _QUOTED_VALUE_RE.sub("'[REDACTED]'", msg)
+            errors.append(f"{loc}: {sanitized_msg}")
         return JSONResponse(
             status_code=422,
             content={
@@ -133,15 +231,32 @@ def create_app(
         status_code=status.HTTP_200_OK,
         tags=["Authorization"],
     )
-    async def authorize_action(payload: AuthorizeRequest) -> AuthorizeResponse:
+    async def authorize_action(
+        payload: AuthorizeRequest,
+        authorization: Optional[str] = Header(default=None, alias="authorization"),
+    ) -> AuthorizeResponse:
         """
         Authorize or block an action requested by an autonomous AI agent.
         
         Evaluates policies deterministically and commits an append-only audit record
         to SQLite before returning the decision to the calling agent.
         """
+        expected_token = (config.gateway.api_token or os.getenv("AGENTACTION_API_TOKEN") or "").strip()
+        if expected_token:
+            supplied_token = ""
+            if authorization:
+                parts = authorization.strip().split(" ", 1)
+                if len(parts) == 2 and parts[0].lower() == "bearer":
+                    supplied_token = parts[1].strip()
+            if not supplied_token or not hmac.compare_digest(supplied_token, expected_token):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Unauthorized: Missing or invalid Bearer API token.",
+                )
+
         now_utc = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        metadata_json = json.dumps(payload.metadata) if payload.metadata else None
+        redacted_meta = _redact_metadata(payload.metadata) if payload.metadata else None
+        metadata_json = json.dumps(redacted_meta) if redacted_meta else None
         base_engine: PolicyEngine = app.state.policy_engine
 
         # Evaluate policy and persist audit record atomically in one BEGIN IMMEDIATE transaction
