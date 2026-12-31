@@ -34,6 +34,11 @@ def parse_money(
     Strictly forbids float input to avoid binary floating-point rounding errors.
     Rejects negative numbers, scientific notation (e.g., 1e4), NaN, and infinity.
     """
+    if isinstance(value, bool):
+        raise MoneyValidationError(
+            f"Boolean values are strictly prohibited for {field_name}. Use a string, int, or Decimal."
+        )
+
     if isinstance(value, float):
         raise MoneyValidationError(
             f"Binary float values are strictly prohibited for {field_name}. Use a string or Decimal."

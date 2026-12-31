@@ -141,45 +141,51 @@ def create_app(
         to SQLite before returning the decision to the calling agent.
         """
         now_utc = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-        # Evaluate against deterministic policies
-        result = app.state.policy_engine.evaluate(
-            agent_id=payload.agent_id,
-            action=payload.action,
-            raw_amount=payload.amount,
-            raw_currency=payload.currency,
-            timestamp=now_utc,
-        )
-
-        amount_str = format_canonical_money(result.amount)
-
-        # Prepare append-only audit record
         metadata_json = json.dumps(payload.metadata) if payload.metadata else None
-        record = AuditRecord(
-            timestamp=result.timestamp,
-            agent_id=payload.agent_id,
-            action=payload.action,
-            amount=amount_str,
-            currency=result.currency,
-            decision=result.decision,
-            reason=result.reason,
-            metadata=metadata_json,
-        )
+        base_engine: PolicyEngine = app.state.policy_engine
 
-        # Persist to local SQLite audit store
-        persisted_record = app.state.audit_store.append(record)
+        # Evaluate policy and persist audit record atomically in one BEGIN IMMEDIATE transaction
+        def _eval_with_tx(tx_provider) -> AuditRecord:
+            tx_engine = PolicyEngine(
+                config=base_engine.config,
+                spend_provider=tx_provider,
+                agent_provider=tx_provider,
+                license_config=base_engine.license_config,
+                simulation_mode=base_engine.simulation_mode,
+                monthly_action_provider=base_engine.monthly_action_provider,
+            )
+            result = tx_engine.evaluate(
+                agent_id=payload.agent_id,
+                action=payload.action,
+                raw_amount=payload.amount,
+                raw_currency=payload.currency,
+                timestamp=now_utc,
+            )
+            amount_str = format_canonical_money(result.amount)
+            return AuditRecord(
+                timestamp=result.timestamp,
+                agent_id=payload.agent_id,
+                action=payload.action,
+                amount=amount_str,
+                currency=result.currency,
+                decision=result.decision,
+                reason=result.reason,
+                metadata=metadata_json,
+            )
+
+        persisted_record = app.state.audit_store.evaluate_and_append(_eval_with_tx)
 
         # Broadcast event to active terminal monitor
         emit_decision_event(persisted_record)
 
         return AuthorizeResponse(
-            decision=result.decision,
-            reason=result.reason,
-            agent_id=payload.agent_id,
-            action=payload.action,
-            amount=amount_str,
-            currency=result.currency,
-            timestamp=result.timestamp,
+            decision=persisted_record.decision,
+            reason=persisted_record.reason,
+            agent_id=persisted_record.agent_id,
+            action=persisted_record.action,
+            amount=persisted_record.amount,
+            currency=persisted_record.currency,
+            timestamp=persisted_record.timestamp,
         )
 
     return app

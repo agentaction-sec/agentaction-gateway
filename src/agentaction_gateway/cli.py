@@ -21,7 +21,10 @@ from agentaction_gateway.api import GATEWAY_VERSION, create_app
 from agentaction_gateway.audit import AuditStore, AuditStoreError
 from agentaction_gateway.config import (
     ConfigError,
+    DEFAULT_CONFIG_PATH,
+    ENV_CONFIG_PATH,
     GatewayConfig,
+    check_sensitive_file_permissions,
     generate_default_config_yaml,
     load_config,
 )
@@ -141,6 +144,19 @@ def start_command(
     except ConfigError as exc:
         console.print(f"[bold red]Configuration error:[/bold red] {exc}")
         raise typer.Exit(code=1)
+
+    resolved_cfg_path = (
+        Path(config_path)
+        if config_path
+        else (Path(os.environ[ENV_CONFIG_PATH]) if os.getenv(ENV_CONFIG_PATH) else DEFAULT_CONFIG_PATH)
+    )
+    for warn in check_sensitive_file_permissions(resolved_cfg_path):
+        console.print(f"[bold yellow]⚠ {warn}[/bold yellow]")
+    for env_key in ("LICENSE_SIGNING_PRIVATE_KEY_FILE", "ED25519_PRIVATE_KEY_FILE"):
+        key_file_val = os.getenv(env_key)
+        if key_file_val:
+            for warn in check_sensitive_file_permissions(Path(key_file_val), is_private_key=True):
+                console.print(f"[bold yellow]⚠ {warn}[/bold yellow]")
 
     listen_host = host or cfg.gateway.host
     listen_port = port or cfg.gateway.port
@@ -603,11 +619,21 @@ def simulate_command(
     """
     from agentaction_gateway.config import LicenseConfig
 
-    # Load configuration
+    # Load configuration — fail closed if a config file exists on disk and is malformed/unreadable
+    resolved_cfg_path = (
+        Path(config_path)
+        if config_path
+        else (Path(os.environ[ENV_CONFIG_PATH]) if os.getenv(ENV_CONFIG_PATH) else DEFAULT_CONFIG_PATH)
+    )
     try:
         cfg = load_config(config_path)
-    except ConfigError:
-        # Fall back to sensible in-memory configuration if no yaml exists yet
+        for warn in check_sensitive_file_permissions(resolved_cfg_path):
+            console.print(f"[bold yellow]⚠ {warn}[/bold yellow]")
+    except ConfigError as exc:
+        if resolved_cfg_path.exists():
+            console.print(f"[bold red]Configuration error (fail-closed):[/bold red] {exc}")
+            raise typer.Exit(code=1)
+        # Fall back to sensible in-memory configuration only when no config file exists yet
         cfg = GatewayConfig()
         console.print("[dim]Using default in-memory configuration for simulation.[/dim]")
 

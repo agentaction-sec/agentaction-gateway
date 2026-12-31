@@ -42,7 +42,55 @@ CREATE TABLE IF NOT EXISTS license_state (
     status TEXT NOT NULL DEFAULT 'ACTIVE',
     updated_at TEXT NOT NULL
 );
+
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update
+BEFORE UPDATE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'audit_log is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete
+BEFORE DELETE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'audit_log is append-only');
+END;
 """
+
+
+class _CursorAuditProvider:
+    """Transaction-scoped spend and agent reader bound to an active BEGIN IMMEDIATE cursor."""
+
+    def __init__(self, cursor: sqlite3.Cursor) -> None:
+        self._cursor = cursor
+
+    def get_daily_approved_spend(
+        self,
+        agent_id: str,
+        currency: str,
+        for_utc_date: Optional[str] = None,
+    ) -> Decimal:
+        if not for_utc_date:
+            for_utc_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        self._cursor.execute(
+            """
+            SELECT amount FROM audit_log
+            WHERE agent_id = ?
+              AND decision = 'APPROVED'
+              AND currency = ?
+              AND timestamp LIKE ?;
+            """,
+            (agent_id, currency, f"{for_utc_date}%"),
+        )
+        total = Decimal("0.00")
+        for row in self._cursor.fetchall():
+            total += parse_money(row["amount"], allow_zero=True)
+        return total
+
+    def get_registered_agents(self) -> List[str]:
+        self._cursor.execute(
+            "SELECT DISTINCT agent_id FROM audit_log WHERE decision = 'APPROVED' ORDER BY agent_id ASC;"
+        )
+        return [row["agent_id"] for row in self._cursor.fetchall()]
 
 
 class AuditStoreError(Exception):
@@ -132,6 +180,38 @@ class AuditStore:
         )
 
         with self._transaction() as cursor:
+            cursor.execute(insert_sql, params)
+            record_id = cursor.lastrowid
+
+        return record.model_copy(update={"id": record_id})
+
+    def evaluate_and_append(self, evaluator_fn) -> AuditRecord:
+        """
+        Atomically evaluate policy against current spend/agents and insert the audit record
+        within a single BEGIN IMMEDIATE SQLite transaction (eliminating TOCTOU races).
+
+        `evaluator_fn` receives a transaction-scoped provider implementing both
+        `get_daily_approved_spend(...)` and `get_registered_agents()`, and must return
+        an `AuditRecord`.
+        """
+        insert_sql = """
+        INSERT INTO audit_log (
+            timestamp, agent_id, action, amount, currency, decision, reason, metadata
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+        """
+        with self._transaction() as cursor:
+            provider = _CursorAuditProvider(cursor)
+            record: AuditRecord = evaluator_fn(provider)
+            params = (
+                record.timestamp,
+                record.agent_id,
+                record.action,
+                record.amount,
+                record.currency,
+                record.decision.value if isinstance(record.decision, Decision) else str(record.decision),
+                record.reason,
+                record.metadata,
+            )
             cursor.execute(insert_sql, params)
             record_id = cursor.lastrowid
 

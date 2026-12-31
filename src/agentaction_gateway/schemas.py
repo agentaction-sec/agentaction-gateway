@@ -1,7 +1,9 @@
 """Data transfer objects, request/response models, and validation schemas."""
 
 from enum import Enum
+import re
 from typing import Any, Dict, Optional
+import unicodedata
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agentaction_gateway.money import (
@@ -10,6 +12,8 @@ from agentaction_gateway.money import (
     parse_money,
     validate_currency,
 )
+
+_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9._:/-]+$")
 
 
 class Decision(str, Enum):
@@ -53,9 +57,15 @@ class AuthorizeRequest(BaseModel):
     @field_validator("agent_id", "action")
     @classmethod
     def check_non_empty_strings(cls, v: str) -> str:
-        trimmed = v.strip()
+        if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in v):
+            raise ValueError("Field cannot contain control or invisible Unicode characters.")
+        trimmed = unicodedata.normalize("NFKC", v).strip()
         if not trimmed:
             raise ValueError("Field cannot be empty or whitespace.")
+        if not _IDENTIFIER_PATTERN.fullmatch(trimmed):
+            raise ValueError(
+                "Field contains invalid characters. Only ASCII identifier characters [A-Za-z0-9._:/-] are permitted."
+            )
         return trimmed
 
     @field_validator("amount")

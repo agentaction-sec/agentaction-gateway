@@ -28,6 +28,33 @@ class ConfigError(Exception):
     pass
 
 
+def check_sensitive_file_permissions(path: Path, *, is_private_key: bool = False) -> List[str]:
+    """
+    Inspect POSIX permissions on a config or private key file and return warning strings.
+    - Warns if any file is world-writable (mode & 0o002).
+    - Warns if a private key file is group- or world-readable (mode & 0o044).
+    """
+    warnings_out: List[str] = []
+    if os.name == "nt":
+        return warnings_out
+    try:
+        mode = path.stat().st_mode & 0o777
+    except OSError:
+        return warnings_out
+
+    if mode & 0o002:
+        warnings_out.append(
+            f"Security warning: '{path}' is world-writable (mode {oct(mode)}). "
+            f"Restrict permissions with: chmod 600 '{path}'"
+        )
+    if is_private_key and (mode & 0o044):
+        warnings_out.append(
+            f"Security warning: private key '{path}' is group/world-readable (mode {oct(mode)}). "
+            f"Restrict permissions with: chmod 600 '{path}'"
+        )
+    return warnings_out
+
+
 @dataclass(frozen=True)
 class GatewayServerConfig:
     host: str = "127.0.0.1"
