@@ -479,6 +479,18 @@ CREATE INDEX IF NOT EXISTS idx_audit_agent_timestamp
 
 CREATE INDEX IF NOT EXISTS idx_audit_decision_timestamp 
     ON audit_log (decision, timestamp);
+
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update
+BEFORE UPDATE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'audit_log is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete
+BEFORE DELETE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'audit_log is append-only');
+END;
 ```
 
 ### High-Concurrency WAL Mode
@@ -499,7 +511,10 @@ On initialization, the store configures:
 1. **Loopback Binding by Default:** The gateway binds to `127.0.0.1`. Never expose to public interfaces without a perimeter reverse proxy handling TLS and mutual authentication.
 2. **Strict CORS Policy:** Wildcard origins (`*`) are disallowed by configuration schema validation. Only explicitly whitelisted origins are permitted.
 3. **Fail-Closed Validation:** Unrecognized payload fields (`extra="forbid"`) and malformed amounts return HTTP 422 immediately.
-4. **Hardened Error Sanitization:** Exception handlers prevent internal stack traces, SQLite errors, or environment details from leaking to clients in HTTP responses.
+4. **Hardened Error Sanitization & Secret Redaction:** Exception handlers sanitize raw inputs and stack traces, while recursive metadata redaction masks sensitive keys (`api_key`, `token`, `secret`, `password`, `authorization`, `private_key`) as `[REDACTED]` before persisting audit logs.
+5. **Optional Bearer Token Authentication:** Set `AGENTACTION_API_TOKEN` (or `gateway.api_token`) to require constant-time `Authorization: Bearer <token>` authentication on `POST /v1/authorize`.
+6. **Unicode & Identifier Hardening:** `agent_id` and `action` names undergo NFKC normalization and strict ASCII identifier validation (`^[A-Za-z0-9._:/-]+$`), blocking zero-width and control character bypasses.
+7. **Atomic Budget Enforcement & Payload Caps:** Daily spend checks and `audit_log` writes execute inside a single `BEGIN IMMEDIATE` SQLite transaction to prevent TOCTOU races, while request bodies are capped at 64 KiB (and metadata at 32 keys / 8 KiB).
 
 ---
 
